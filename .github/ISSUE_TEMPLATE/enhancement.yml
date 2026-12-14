@@ -1,0 +1,36 @@
+---
+name: Enhancement
+description: Improve an existing command, musical result or developer workflow.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use a specific title and link related issues. Share only excerpts you can publish.
+        Remove API keys and personal information from run artifacts.
+  - type: textarea
+    id: enhancement-1
+    attributes:
+      label: Current behavior and impact
+      description: "Identify the existing command or component and give a concrete example."
+    validations:
+      required: true
+  - type: textarea
+    id: enhancement-2
+    attributes:
+      label: Proposed change
+      description: "Describe the improvement and which behavior or artifacts must stay compatible."
+    validations:
+      required: true
+  - type: textarea
+    id: enhancement-3
+    attributes:
+      label: Acceptance criteria
+      description: "List testable outcomes as Markdown tasks. Include a before and after comparison."
+    validations:
+      required: true
+  - type: textarea
+    id: enhancement-4
+    attributes:
+      label: Verification and related work
+      description: "Suggest fixtures, checks, trade-offs or related issues."
