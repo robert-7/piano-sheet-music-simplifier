@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest import mock
 
 from src.piano_learning.commands import generate_simplified_musicxml_using_ai as gen_ai
+from tests import fixtures
 
 
 class GenerateSimplifiedAiErrorHandlingTests(unittest.TestCase):
@@ -35,6 +36,8 @@ class GenerateSimplifiedAiObservabilityTests(unittest.TestCase):
     def test_validation_failure_still_persists_output_and_summary(self):
         with tempfile.TemporaryDirectory() as tmp:
             out_dir = Path(tmp)
+            source = out_dir / "Song.musicxml"
+            source.write_text(fixtures.single_rest_xml(), encoding="utf-8")
             with (
                 mock.patch.object(gen_ai.generate_analysis_of_musicxml, "build_analysis_bundle", return_value={}),
                 mock.patch.object(gen_ai.musicxml_rewriter, "get_measure_grid", return_value=[{"number": 1}]),
@@ -46,7 +49,7 @@ class GenerateSimplifiedAiObservabilityTests(unittest.TestCase):
                 ),
             ):
                 with self.assertRaises(ValueError):
-                    gen_ai.generate_simplified_musicxml("Song.musicxml", out_dir)
+                    gen_ai.generate_simplified_musicxml(str(source), out_dir)
 
             # Raw output + reasoning were written despite the validation failure.
             self.assertEqual(
@@ -73,6 +76,7 @@ class GenerateSimplifiedAiObservabilityTests(unittest.TestCase):
             self.assertEqual(summary["mode"], "responses_background")
             self.assertEqual(summary["validation"]["status"], "failed")
             by_role = {entry["role"]: entry for entry in summary["artifacts"]}
+            self.assertTrue(by_role["source_validation"]["exists"])
             self.assertTrue(by_role["model_output_raw"]["exists"])
             self.assertFalse(by_role["plan"]["exists"])
 

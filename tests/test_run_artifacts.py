@@ -37,8 +37,9 @@ class ArtifactNamingTests(unittest.TestCase):
     def test_all_registered_roles_are_covered_by_test(self):
         # If a new role is added to the registry, force a conscious test update.
         self.assertEqual(
-            set(run_artifacts.ARTIFACT_SPECS),
+            set(run_artifacts.ARTIFACT_SPECS) | set(run_artifacts.RUN_LEVEL_ARTIFACTS),
             {
+                "source_validation",
                 "prompt_system",
                 "prompt_user",
                 "prompt_compact_analysis",
@@ -52,6 +53,9 @@ class ArtifactNamingTests(unittest.TestCase):
                 "simplification_report",
             },
         )
+
+    def test_run_level_roles_are_distinct(self):
+        self.assertTrue(run_artifacts.ARTIFACT_SPECS.keys().isdisjoint(run_artifacts.RUN_LEVEL_ARTIFACTS))
 
     def test_unknown_role_raises(self):
         with self.assertRaises(KeyError):
@@ -130,6 +134,7 @@ class RunSummaryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out_dir = Path(tmp)
             roles = [
+                "source_validation",
                 "prompt_system",
                 "prompt_user",
                 "model_output_raw",

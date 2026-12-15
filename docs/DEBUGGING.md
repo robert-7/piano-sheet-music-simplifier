@@ -7,9 +7,47 @@ backend produces it. Naming and layout are owned by
 [`src/piano_learning/utils/run_artifacts.py`](../src/piano_learning/utils/run_artifacts.py)
 so the names stay consistent and cannot drift silently.
 
-Inputs are never modified. Artifacts are flat inside the run directory and are
-prefixed with the input file's stem (e.g. `Kakariko_Village_...`); the run-level
-`run_summary.json` and `piano_learning.log` are the exceptions.
+The CLI preserves the original input. Most artifacts use the input stem as a
+prefix. Run-level files use fixed names, so use a fresh output directory per run.
+
+## Check the source before simplifying
+
+Open `source_validation_report.json` after PDF recognition or direct MusicXML
+analysis, simplification or plan application. The CLI checks partwise XML and
+compressed MXL before normalization. The scanned PDF workflow also saves the
+original Audiveris bytes as `<export filename>.raw` before metadata backfill.
+
+* `passed` allows processing to continue. Compare pitches and rhythms with the
+  printed page when recognition is uncertain.
+* `error` stops automatic processing. Check the XML or archive if unreadable. For timing
+  errors, compare the observed and expected end positions in quarter notes.
+  In 3/4, an end of 3.5 exceeds the bar by one eighth note.
+* `review` stops automatic processing for ambiguous omissions. Confirm the missing
+  notes or write an explicit rest if the staff really is silent.
+
+Standalone `convert_pdf_to_musicxml` finishes metadata backfill and returns the
+export with a warning if the scan completed with findings. An aborted scan
+still fails. A blocked run records `stage` and `validation.status` in the run
+summary. Standalone stages have a null `simplifier`. The source report includes
+up to 500 findings. Use `ruleCounts` for totals when `truncated` is true.
+`validationAborted` indicates an incomplete scan. Without a declared meter
+the validator skips bar-length checks and counts these bars in
+`measuresWithoutMeter`. A full-bar forward on a known staff accounts for silence.
+
+For two-part scores, `measure_sequence_mismatch` marks the first place where
+the parts disagree. Compare `referenceMeasure` with `measure` at that position
+before editing either part. A numbering difference alone can trigger review.
+For `invalid_duration`, check the reported staff, voice and observed value.
+Timing checks resume at the next measure. An `orphan_chord` needs a preceding
+note in the same voice before any backup or forward movement.
+
+The validator accepts files up to 32 MiB. For MXL, the decompressed score
+also has a 32 MiB limit and the container manifest has a 64 KiB limit.
+Timing values must be positive decimals of at most 32 characters.
+
+Use the one-based `measureIndex` within the part when printed measure numbers
+repeat. Correct a copy of the score and rerun with that MusicXML file. The
+run summary links to the source report even when validation blocks the run.
 
 ## The artifact map
 
@@ -18,6 +56,8 @@ prefixed with the input file's stem (e.g. `Kakariko_Village_...`); the run-level
 
 | Category | File | What it answers | Backend |
 | --- | --- | --- | --- |
+| Source | `source_validation_report.json` | Timing, staff and part findings before simplification | both |
+| Source | `<export filename>.raw` | Audiveris output before metadata backfill | PDF input |
 | Prompt inputs | `<stem>_prompt_system.txt` | The system instructions sent to the model | openai |
 | Prompt inputs | `<stem>_prompt_user.txt` | The full user prompt (schema + compact analysis) sent to the model | openai |
 | Prompt inputs | `<stem>_prompt_compact_analysis.json` | The compact analysis the model was asked to plan from | openai |

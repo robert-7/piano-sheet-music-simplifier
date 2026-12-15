@@ -13,8 +13,16 @@ from src.piano_learning.utils import score_utils
 from src.piano_learning.utils import simplification_plan
 from src.piano_learning.utils import simplification_report
 from src.piano_learning.utils import template_utils
+from src.piano_learning.utils.source_validation import validate_source
 
 logger = logging.getLogger(__name__)
+
+
+def _require_out_dir(out_dir: Path) -> None:
+    if not out_dir.exists():
+        raise FileNotFoundError(f"Output directory does not exist: {out_dir}")
+    if not out_dir.is_dir():
+        raise NotADirectoryError(f"Output path is not a directory: {out_dir}")
 
 
 def generate_simplified_musicxml(
@@ -57,6 +65,7 @@ def generate_simplified_musicxml(
     # The full set of artifacts this backend can produce, in run order. The run
     # summary reports which of these actually made it to disk.
     artifact_roles = [
+        "source_validation",
         "prompt_system",
         "prompt_user",
         "prompt_compact_analysis",
@@ -74,12 +83,9 @@ def generate_simplified_musicxml(
     validation_state: dict[str, object] | None = None
     report_highlights: dict[str, object] | None = None
 
+    _require_out_dir(out_dir)
+    validate_source(p, out_dir, "openai", mode=mode, model=model)
     try:
-        if not out_dir.exists():
-            raise FileNotFoundError(f"Output directory does not exist: {out_dir}")
-        if not out_dir.is_dir():
-            raise NotADirectoryError(f"Output path is not a directory: {out_dir}")
-
         analysis = generate_analysis_of_musicxml.build_analysis_bundle(musicxml_path)
         measure_grid = musicxml_rewriter.get_measure_grid(musicxml_path)
         source_measure_numbers = [entry["number"] for entry in measure_grid]
@@ -225,7 +231,10 @@ def generate_chatgpt_prompts_for_simplified_musicxml(musicxml_path: str, out_dir
     Generates ChatGPT prompts for a given MusicXML file and writes them to a single file in out_dir.
     Assumes out_dir already exists and is a directory (caller is responsible for creation).
     """
+    _require_out_dir(out_dir)
+
     base_for_prompts = Path(__file__).resolve().parents[1] / "resources"
+    validate_source(Path(musicxml_path), out_dir, "openai", mode="manual")
     base_file_name = Path(musicxml_path).stem
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     ctx = {"BASENAME": base_file_name, "TIMESTAMP": timestamp}
@@ -236,12 +245,6 @@ def generate_chatgpt_prompts_for_simplified_musicxml(musicxml_path: str, out_dir
     measure_grid = musicxml_rewriter.get_measure_grid(musicxml_path)
     compact_analysis = simplification_plan.compact_analysis_for_plan(analysis, measure_grid=measure_grid)
     plan_schema = simplification_plan.get_plan_schema()
-
-    # Validate out_dir is provided by the caller and exists
-    if not out_dir.exists():
-        raise FileNotFoundError(f"Output directory does not exist: {out_dir}")
-    if not out_dir.is_dir():
-        raise NotADirectoryError(f"Output path is not a directory: {out_dir}")
 
     logger.info("OpenAI simplification request: mode=manual (prompt rendering only, no API call)")
 
@@ -275,6 +278,6 @@ def generate_chatgpt_prompts_for_simplified_musicxml(musicxml_path: str, out_dir
         outcome="success",
         out_dir=out_dir,
         mode="manual",
-        artifact_roles=[],
+        artifact_roles=["source_validation"],
     )
     run_artifacts.write_run_summary(out_dir, summary)

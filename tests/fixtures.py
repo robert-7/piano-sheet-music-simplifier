@@ -26,6 +26,17 @@ REAL_OMR_FIXTURES = {
 }
 
 
+OMR_OVERFULL = {"omr_overfull_bar", "omr_bar_overshoot"}
+
+
+def single_rest_xml() -> str:
+    return (
+        '<score-partwise><part id="P1"><measure number="1"><attributes>'
+        '<divisions>1</divisions></attributes><note><rest/><duration>4</duration>'
+        '</note></measure></part></score-partwise>'
+    )
+
+
 def real_omr_path(name: str) -> str:
     """
     Path to a trimmed, real Audiveris MusicXML under ``tests/data``.

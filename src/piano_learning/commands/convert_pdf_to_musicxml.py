@@ -1,8 +1,11 @@
 import logging
+import shutil
 from pathlib import Path
 
 from src.piano_learning.utils import audiveris
 from src.piano_learning.utils import metadata_utils
+from src.piano_learning.utils.run_artifacts import raw_export_path
+from src.piano_learning.utils.source_validation import validate_source
 
 logger = logging.getLogger(__name__)
 
@@ -12,6 +15,8 @@ def convert_pdf_to_musicxml(
     out_dir: Path,
     prefer_rasterize: bool,
     dpi: int,
+    *,
+    simplifier: str | None = None,
 ):
     """Convert a PDF file to MusicXML using Audiveris."""
     result = audiveris.convert_pdf_to_musicxml(
@@ -35,6 +40,10 @@ def convert_pdf_to_musicxml(
         )
 
     output_path = result.outputs[0]
+    # Preserve the evidence even if validation stops the run. A .raw suffix also
+    # keeps this copy out of Audiveris output discovery on subsequent runs.
+    shutil.copyfile(output_path, raw_export_path(output_path))
+    validate_source(output_path, out_dir, simplifier, stage="conversion", pdf_path=pdf_path)
 
     # Audiveris only captures title/composer when it can OCR the printed text;
     # for image-only PDFs (and when OCR is unavailable) it emits none. Backfill

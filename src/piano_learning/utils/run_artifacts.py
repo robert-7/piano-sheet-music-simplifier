@@ -6,7 +6,7 @@ Before this module the OpenAI backend spelled artifact names inline with
 inconsistent prefixes, and a failed run could vanish without a trail. Centralizing
 the naming here means:
 
-- names are consistent (``<stem>_<role>.<ext>``, flat in the run's output dir),
+- stem-prefixed names and fixed run-level names share one resolver,
 - load-bearing names (consumed by ``run_e2e.sh`` and ``compare_runs``) can't drift
   silently -- they are pinned in :data:`ARTIFACT_SPECS` and covered by tests,
 - every run can emit a single :data:`RUN_SUMMARY_FILENAME` describing what was
@@ -28,6 +28,9 @@ logger = logging.getLogger(__name__)
 
 SCHEMA_VERSION = 1
 RUN_SUMMARY_FILENAME = "run_summary.json"
+SOURCE_VALIDATION_FILENAME = "source_validation_report.json"
+# Fixed run-level filenames ignore the input stem.
+RUN_LEVEL_ARTIFACTS = {"source_validation": SOURCE_VALIDATION_FILENAME}
 
 # Artifact role -> (filename suffix, extension). A file is ``<stem>_<suffix>.<ext>``.
 # Roles are grouped by the debugging question they answer. The final-output roles
@@ -60,13 +63,20 @@ ARTIFACT_SPECS: dict[str, tuple[str, str]] = {
 REPAIR_ATTEMPT_PREFIX = "repair_attempt"
 
 
+def raw_export_path(export: Path) -> Path:
+    """Keep the original suffix so the format can be recovered."""
+    return export.with_name(export.name + ".raw")
+
+
 def artifact_filename(stem: str, role: str) -> str:
     """Return the flat filename for ``role`` under a run whose input stem is ``stem``."""
+    if role in RUN_LEVEL_ARTIFACTS:
+        return RUN_LEVEL_ARTIFACTS[role]
     try:
         suffix, extension = ARTIFACT_SPECS[role]
     except KeyError as exc:
         raise KeyError(
-            f"Unknown artifact role: {role!r}. Known roles: {sorted(ARTIFACT_SPECS)}"
+            f"Unknown artifact role: {role!r}. Known roles: {sorted(ARTIFACT_SPECS.keys() | RUN_LEVEL_ARTIFACTS.keys())}"
         ) from exc
     return f"{stem}_{suffix}.{extension}"
 
@@ -133,7 +143,7 @@ def build_run_summary(
     input_source: str,
     input_path: str,
     stem: str,
-    simplifier: str,
+    simplifier: str | None,
     outcome: str,
     out_dir: str | Path,
     mode: str | None = None,
@@ -197,7 +207,9 @@ def summary_log_line(summary: dict[str, Any]) -> str:
         parts.append(f"pctChanged={highlights['pctChanged']}")
     if highlights.get("unmodifiedFlag"):
         parts.append("UNMODIFIED")
-    if summary.get("error"):
+    if summary.get("stage"):
+        parts.append(f"stage={summary['stage']}")
+    elif summary.get("error"):
         parts.append(f"error={summary['error']}")
     return "; ".join(parts)
 
