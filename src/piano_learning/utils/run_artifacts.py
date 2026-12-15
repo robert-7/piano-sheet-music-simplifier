@@ -28,6 +28,7 @@ logger = logging.getLogger(__name__)
 
 SCHEMA_VERSION = 1
 RUN_SUMMARY_FILENAME = "run_summary.json"
+SOURCE_VALIDATION_FILENAME = "source_validation_report.json"
 
 # Artifact role -> (filename suffix, extension). A file is ``<stem>_<suffix>.<ext>``.
 # Roles are grouped by the debugging question they answer. The final-output roles
@@ -163,6 +164,16 @@ def build_run_summary(
         }
         for role in (artifact_roles or [])
     ]
+
+    source_report = out_dir_path / SOURCE_VALIDATION_FILENAME
+    if source_report.is_file():
+        try:
+            data = json.loads(source_report.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            logger.warning("Could not read source report %s", source_report)
+            data = None
+        if isinstance(data, dict) and data.get("source") == input_path:
+            artifacts.append({"role": "source_validation", "file": source_report.name, "exists": True})
 
     summary: dict[str, Any] = {
         "schemaVersion": SCHEMA_VERSION,

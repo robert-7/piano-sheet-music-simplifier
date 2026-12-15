@@ -18,6 +18,9 @@ class ConvertPdfToMusicxmlTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out_dir = Path(tmp)
             outputs = [out_dir / "Song.xml"]
+            outputs[0].write_text('<score-partwise><part id="P1"><measure number="1"><attributes>'
+                                  '<divisions>1</divisions></attributes><note><rest/><duration>4</duration>'
+                                  '</note></measure></part></score-partwise>', encoding="utf-8")
             result = ConversionResult(outputs=outputs, log_path=out_dir / "audiveris.log", workspace=out_dir)
 
             with mock.patch.object(

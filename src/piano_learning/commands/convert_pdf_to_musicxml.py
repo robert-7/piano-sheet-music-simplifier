@@ -1,8 +1,10 @@
 import logging
+import shutil
 from pathlib import Path
 
 from src.piano_learning.utils import audiveris
 from src.piano_learning.utils import metadata_utils
+from src.piano_learning.utils.source_validation import validate_source
 
 logger = logging.getLogger(__name__)
 
@@ -12,6 +14,8 @@ def convert_pdf_to_musicxml(
     out_dir: Path,
     prefer_rasterize: bool,
     dpi: int,
+    *,
+    simplifier: str = "conversion",
 ):
     """Convert a PDF file to MusicXML using Audiveris."""
     result = audiveris.convert_pdf_to_musicxml(
@@ -35,6 +39,10 @@ def convert_pdf_to_musicxml(
         )
 
     output_path = result.outputs[0]
+    # Keep the original bytes before metadata backfill. A .raw suffix also
+    # keeps this copy out of Audiveris output discovery on subsequent runs.
+    shutil.copyfile(output_path, output_path.with_name(output_path.name + ".raw"))
+    validate_source(output_path, out_dir, simplifier)
 
     # Audiveris only captures title/composer when it can OCR the printed text;
     # for image-only PDFs (and when OCR is unavailable) it emits none. Backfill

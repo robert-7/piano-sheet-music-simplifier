@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Optional
 
 from src.piano_learning.utils import fs_utils
+from src.piano_learning.utils.source_validation import validate_source
 
 try:
     import dotenv
@@ -278,6 +279,9 @@ def main():
     )
     logger.info("Logging initialized at level: %s", logging.getLevelName(log_level))
 
+    if args.command in ("generate_simplified_musicxml", "generate_analysis_of_musicxml", "apply_simplification_plan"):
+        validate_source(Path(args.musicxml_path), args.out_dir, resolve_simplifier(args))
+
     if args.command == "generate_simplified_pdf":
         out_dir = args.out_dir
         try:
@@ -289,13 +293,16 @@ def main():
                 from src.piano_learning.commands import convert_pdf_to_musicxml
 
                 logger.info("Using PDF for MusicXML conversion...")
-                musicxml_path = convert_pdf_to_musicxml.convert_pdf_to_musicxml(args.pdf_path, out_dir, False, 400)
+                musicxml_path = convert_pdf_to_musicxml.convert_pdf_to_musicxml(
+                    args.pdf_path, out_dir, False, 400, simplifier=resolve_simplifier(args)
+                )
                 if not musicxml_path:
                     logger.error(f"Error converting PDF {args.pdf_path} to MusicXML. Logs can be found in {out_dir}.")
                     exit(1)
             else:
                 logger.info("Skipping PDF to MusicXML conversion...")
                 musicxml_path = args.musicxml_path
+                validate_source(musicxml_path, out_dir, resolve_simplifier(args))
 
             simplifier = resolve_simplifier(args)
             simplified_musicxml_path = run_simplification_backend(
