@@ -34,6 +34,25 @@ a `music21.stream.Score`:
 | `walking_bass_score` | 2 measures, single-note-per-beat LH line | Reduction being a no-op on an already-simple texture |
 | `pickup_measure_score` | 1-beat pickup (measure 0) + one full 4/4 measure | Anacrusis measure-duration and plan handling |
 | `score_with_repeat_barlines` | 2 measures, repeat-start on m1 / repeat-end on m2 | Repeat barlines surviving an LH-only rewrite |
+| `two_voice_rh_score` | 1 measure, two simultaneous RH voices over a busy bass | RH voices being left alone (flattening them scrambles the melody) |
+| `reversible_staff_score(bass_first)` | 2 measures, explicit clefs, tied treble melody + busy 16th-note bass; staff order swappable | Hand detection by clef/register, RH preservation and LH-only rewriting in both staff orders |
+
+### Real OMR fixtures ([`tests/data/`](../tests/data))
+
+The builders above are clean by construction. Raw Audiveris output is not, and `--pdf_path` feeds it
+straight into the simplifier, so `tests/data` holds small trimmed slices of real Audiveris files
+(each opens with a comment naming its source bars and the pathology). They are listed in
+`fixtures.REAL_OMR_FIXTURES`, and both backends are run over every one with the real validator:
+
+| File | Pathology |
+| --- | --- |
+| `omr_voice_overshoot` | A voice overshoots the barline and the next bar lacks its id: music21 export raises `KeyError('2')` |
+| `omr_bar_overshoot` | A note ends past the 3/4 barline: export clips it and spills the rest into the next bar |
+| `omr_overfull_bar` | A bar holds more beats than its time signature: export moves later notes |
+| `omr_overshooting_last_bar` | The last bar overshoots: export invents a bar the source lacks |
+
+To add one, trim a failing score to the fewest bars that still reproduce it and confirm it fails
+without the fix. A new regression that only passes on synthetic scores is not covered.
 
 Add a new builder here (not inline in a test) when a fixture is likely to be reused, per the
 project's [reusable-fixtures convention](https://github.com/robert-7/piano-sheet-music-simplifier/issues/71).
@@ -64,6 +83,26 @@ project's [reusable-fixtures convention](https://github.com/robert-7/piano-sheet
   Alberti bass, and walking-bass patterns fed through the local `music21` backend's beat-window
   reduction, checking it collapses busy textures without disturbing textures that are already
   beginner-appropriate.
+- **Hand detection** (`test_score_utils.py`) -- `locate_hands` picks the LH by clef, then register,
+  then last-part-with-warning, and rejects anything but two parts. Regression for issue #101, where
+  the local backend assumed the last staff was the LH and rewrote the melody when the bass staff was
+  listed first. `test_generate_simplified_musicxml_using_music21.py`, `test_generate_analysis.py`,
+  `test_simplification_report.py` and `test_musicxml_rewriter.py` each assert the same behavior for
+  their consumer (reducer, analysis, report, rewriter) in both staff orders.
+- **RH preservation and staged output** (`test_score_utils.py`, `test_musicxml_rewriter.py`,
+  `test_generate_simplified_musicxml_using_music21.py`) -- `sounding_events` merges ties and ignores
+  voice layout; `validate_musicxml_against_source` rejects a changed RH pitch, shifted onset or lost
+  tie but accepts an LH-only change; the local backend stages its export, validates it against the
+  original source, and a failed validation leaves a previous good output untouched. Real-validator
+  cases cover a two-voice RH (`two_voice_rh_score`), OMR voice mismatches in either staff
+  (`mismatched_voice_ids_score(voices_in_lh=...)`, which really raises `KeyError('2')` on export
+  without `dissolve_voices`). A unison with one tied and one untied voice and per-bar positioning
+  are unit tests of `sounding_events` in `test_score_utils.py`; the real-OMR fixtures below cover
+  bars whose length differs between source and export.
+- **Real raw OMR through both backends** (`RealOmrScoreTests`, `RealOmrRoundTripTests`) -- the
+  trimmed Audiveris files above must complete, keep the RH, and (music21 backend) leave no gap in
+  the LH. The plan rewriter also splits a 2.5-beat plan event into tied notes
+  (`test_plan_event_with_a_complex_duration_is_written_as_tied_notes`).
 
 ## Style
 

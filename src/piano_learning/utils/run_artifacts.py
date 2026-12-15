@@ -123,6 +123,8 @@ def report_highlights_from_report(report: dict[str, Any]) -> dict[str, Any]:
         "pctChanged": report.get("pctChanged"),
         "lhNoteDelta": report.get("lhNoteCountDelta", {}).get("delta"),
         "unmodifiedFlag": report.get("unmodifiedFlag"),
+        "lhPartIndex": report.get("lhPartIndex"),
+        "handDetection": report.get("handDetection"),
     }
 
 

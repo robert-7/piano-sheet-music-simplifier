@@ -60,6 +60,42 @@ flowchart LR
     D  -. optional .-> Z
 ```
 
+## Hand (staff) detection and output validation
+
+LH-only simplification is defined for a score of **exactly two staves**. Which staff is the right
+hand and which is the left is decided in exactly one place,
+[`score_utils.locate_hands` / `split_hands`](../src/piano_learning/utils/score_utils.py); the music21
+reducer, the plan rewriter, the harmony/texture analysis and the simplification reports all call it
+instead of reading `parts[0]` / `parts[-1]` for hand-specific work (hand-agnostic reads such as key, time signature and tempo still use `parts[0]`), so they cannot disagree about which staff is the bass.
+Engravers and OMR tools do not agree on staff order, so position is the last resort:
+
+1. A part count other than two raises `ValueError` before anything is mutated or written.
+1. One bass-clef staff plus one treble-clef staff: the bass staff is the LH.
+1. Otherwise (same clefs, or none -- a treble-clef LH is legitimate): the staff with the lower mean
+   pitch over the piece is the LH.
+1. If the means differ by less than 3 semitones, or a staff is empty: the last part is the LH and a warning
+   says it was a guess.
+
+Reports locate the LH once on the *source* and read that same staff index from the output, so a
+rewritten LH cannot be re-detected as the other staff.
+
+Both backends write their MusicXML to a temporary file first and run
+`musicxml_rewriter.validate_musicxml_against_source` against the **original source file** before
+replacing the final path, so a failed check never clobbers a previous good output. Besides part
+count and measure numbering, that check requires the RH staff to be unchanged in pitches, durations,
+ties and position within each bar. It compares `score_utils.sounding_events`, which merges tied notes,
+ignores voice layout and positions every event by (bar number, offset in bar) rather than offset from
+the start of the piece, so a changed pitch, shifted onset or lost tie is rejected.
+
+That check only works because the RH is written back as read. Both backends write with
+`score_utils.write_musicxml`, which skips music21's re-notation pass: on raw Audiveris output that
+pass clips or splits notes that overshoot the barline, moves notes in overfull bars, adds bars,
+and can crash with `KeyError` on voice ids that come and go. Skipping it means the code that
+rewrites the LH owns the LH's notation: the local backend flattens the LH's voices
+(`score_utils.dissolve_voices`) and fills its gaps with rests, and the plan rewriter splits events
+that are not one notatable value into tied notes (`score_utils.split_complex_durations`). The RH
+keeps its voices untouched. Repeat, meter and bar-duration checks are tracked separately (issue #82).
+
 ## Instrumentation
 
 Every simplification run (both the OpenAI and music21 backends) also emits a
@@ -67,7 +103,9 @@ Every simplification run (both the OpenAI and music21 backends) also emits a
 the left hand actually changed -- measures preserved vs. changed, `pctChanged`, a texture
 histogram, LH note-count delta, and (for the AI path) how many `prescriptiveLH` recommendations
 the model followed vs. overrode. An `unmodifiedFlag` is logged as a warning when a run comes back
-nearly unchanged. The `compare_runs` sub-command diffs two runs' reports so regressions in
+nearly unchanged. The report also records which staff was treated as the left hand
+(`lhPartIndex`, 0-based) and how it was chosen (`handDetection`: `clef`, `register` or `order`),
+so a wrong guess on an ambiguous score is visible. The `compare_runs` sub-command diffs two runs' reports so regressions in
 simplification strength are visible run over run.
 
 ## Observability artifacts

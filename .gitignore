@@ -218,3 +218,9 @@ user/output/*
 # generated docs (mermaid outputs rendered from ARCHITECTURE.md by scripts/diagram.sh)
 docs/architecture.mmd
 docs/architecture.svg
+
+# macOS Finder metadata
+.DS_Store
+
+# local planning artifacts from AI-assisted sessions (specs/plans); not part of the repo
+docs/superpowers/

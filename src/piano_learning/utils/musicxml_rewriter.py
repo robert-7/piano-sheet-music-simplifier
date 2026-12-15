@@ -84,13 +84,12 @@ def write_simplified_musicxml_from_plan(
     # (source-filename title, "Music21" composer) before writing.
     metadata_utils.normalize_output_metadata(score, source_name=source_path)
     try:
-        score.write("musicxml", fp=str(temporary_output_path))
+        _score_utils().write_musicxml(score, temporary_output_path)
         validate_musicxml_against_source(source_path, temporary_output_path)
         temporary_output_path.replace(output_path)
-    except Exception:
-        if temporary_output_path.exists():
-            temporary_output_path.unlink()
-        raise
+    finally:
+        # Runs on Ctrl-C too; after a successful replace the temp file is already gone.
+        temporary_output_path.unlink(missing_ok=True)
     logger.info("Wrote plan-based simplified MusicXML to %s.", output_path)
     return output_path
 
@@ -114,13 +113,18 @@ def apply_plan_to_score(score: Any, plan: dict[str, Any]) -> Any:
         for event in measure_plan["events"]:
             element = _event_to_music21_element(event)
             measure.insert(float(event["offset"]), element)
+        # The score is written without music21's re-notation pass, which used to do this split.
+        _score_utils().split_complex_durations(measure)
 
     return score
 
 
 def validate_musicxml_against_source(source_path: str | Path, output_path: str | Path) -> None:
     """
-    Validate that rewritten MusicXML parses and preserves source part/measure parity.
+    Validate that rewritten MusicXML parses and preserves source part/measure parity, and that
+    the right-hand staff (located on the source) sounds exactly what the source's does.
+
+    Raises ``ValueError`` on the first mismatch.
     """
     source_score = _parse_score(source_path)
     output_score = _parse_score(output_path)
@@ -141,6 +145,46 @@ def validate_musicxml_against_source(source_path: str | Path, output_path: str |
                 f"Expected {source_numbers}; got {output_numbers}."
             )
 
+    _validate_right_hand_unchanged(source_score, output_score)
+
+
+def _validate_right_hand_unchanged(source_score: Any, output_score: Any) -> None:
+    """
+    Reject output whose right-hand staff differs from the source's in pitches, onsets,
+    durations or ties (see :func:`score_utils.sounding_events` for what "differs" means).
+
+    The RH staff is located once on the *source* and the same index is read from the output, since
+    the rewritten LH's register must not be able to flip which staff is treated as the RH.
+    """
+    score_utils = _score_utils()
+
+    rh_index, _ = score_utils.locate_hands(source_score)
+    expected = score_utils.sounding_events(source_score.parts[rh_index])
+    actual = score_utils.sounding_events(output_score.parts[rh_index])
+    if expected == actual:
+        return
+
+    for position in range(max(len(expected), len(actual))):
+        want = expected[position] if position < len(expected) else None
+        got = actual[position] if position < len(actual) else None
+        if want != got:
+            # The lists differ, so at least one side has an event here.
+            reference = want or got
+            assert reference is not None
+            raise ValueError(
+                f"Output right-hand staff (part {rh_index + 1}) differs from source in bar "
+                f"{reference.bar}: expected {_describe_event(want)}, got {_describe_event(got)}."
+            )
+
+
+def _describe_event(event: Any) -> str:
+    """Render a ``SoundingEvent`` the way a musician reads it, e.g. ``E5 at beat 3.5 for 2.0 beats``."""
+    if event is None:
+        return "nothing"
+    _, offset, duration, midi = event
+    name = _pitch().Pitch(midi=midi).nameWithOctave
+    return f"{name} at beat {offset + 1:g} for {duration:g} beats"
+
 
 def _parse_score(path: str | Path) -> Any:
     try:
@@ -156,32 +200,16 @@ def _left_hand_part(score: Any) -> Any:
     """
     Return the part that carries the left hand.
 
-    LH-only simplification is defined for a two-staff piano score, so anything
-    other than exactly two parts is rejected. The LH is identified by clef (bass
-    against treble) rather than by staff order, because engravers and OMR tools do
-    not agree on which staff comes first. When neither part carries an
-    unambiguous clef, fall back to the RH-then-LH ordering this pipeline's own
-    fixtures and generated scores use (LH last).
+    LH-only simplification is defined for a two-staff piano score, so anything other than
+    exactly two parts is rejected. Which staff is the LH is decided in one place,
+    ``score_utils.split_hands`` (clef, then register, then staff order with a warning), so the
+    rewriter, reducer, analysis and reports always agree.
     """
-    parts = list(score.parts)
-    if len(parts) != 2:
-        raise ValueError(
-            "LH-only simplification requires a score with exactly 2 parts (RH staff + LH "
-            f"staff); found {len(parts)}."
-        )
-    first_clef = _part_clef(parts[0])
-    second_clef = _part_clef(parts[1])
-    clef_module = _clef()
-    if isinstance(first_clef, clef_module.BassClef) and isinstance(second_clef, clef_module.TrebleClef):
-        return parts[0]
-    if isinstance(second_clef, clef_module.BassClef) and isinstance(first_clef, clef_module.TrebleClef):
-        return parts[1]
-    # No unambiguous clef signal: fall back to the RH-then-LH ordering convention.
-    return parts[-1]
+    # Imported lazily like the other music21 helpers here, so this module stays importable
+    # without music21 installed.
+    score_utils = _score_utils()
 
-
-def _part_clef(part: Any) -> Any:
-    return part.recurse().getElementsByClass(_clef().Clef).first()
+    return score_utils.split_hands(score)[1]
 
 
 def _measure_numbers_by_part(score: Any) -> list[list[int]]:
@@ -261,6 +289,12 @@ def _converter() -> Any:
     return converter
 
 
+def _pitch() -> Any:
+    from music21 import pitch
+
+    return pitch
+
+
 def _stream() -> Any:
     from music21 import stream
 
@@ -279,13 +313,13 @@ def _chord() -> Any:
     return chord
 
 
-def _clef() -> Any:
-    from music21 import clef
-
-    return clef
-
-
 def _duration() -> Any:
     from music21 import duration
 
     return duration
+
+
+def _score_utils() -> Any:
+    from src.piano_learning.utils import score_utils
+
+    return score_utils

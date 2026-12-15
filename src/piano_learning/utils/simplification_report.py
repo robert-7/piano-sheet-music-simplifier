@@ -32,14 +32,21 @@ REPORT_FILENAME_SUFFIX = "_simplification_report.json"
 UNMODIFIED_PCT_THRESHOLD = 10.0
 
 
-def summarize_measures(per_measure: list[dict[str, Any]]) -> dict[str, Any]:
+def summarize_measures(
+    per_measure: list[dict[str, Any]],
+    *,
+    hands: Any = None,
+) -> dict[str, Any]:
     """
     Aggregate per-measure planning outcomes into a simplification report.
 
     Pure function (no music21, no IO) so the reporting logic is independently
     testable. Each ``per_measure`` entry is expected to carry at least
     ``number``, ``changed``, ``planTexture``, ``sourceNoteCount`` and
-    ``planNoteCount``; ``recommendationFollowed`` is optional.
+    ``planNoteCount``; ``recommendationFollowed`` is optional. ``hands`` (a
+    ``score_utils.Hands``) records which staff (0-based ``lhPartIndex``) was treated as the left
+    hand and how (``handDetection``: ``clef``, ``register`` or ``order``), so a wrong guess is
+    visible in the report; the reason for an ``order`` guess goes in ``handDetectionDetail``.
     """
     total = len(per_measure)
     changed = sum(1 for entry in per_measure if entry.get("changed"))
@@ -71,6 +78,11 @@ def summarize_measures(per_measure: list[dict[str, Any]]) -> dict[str, Any]:
         },
         "perMeasure": per_measure,
     }
+    if hands is not None:
+        report["lhPartIndex"] = hands.lh_index
+        report["handDetection"] = hands.method
+        if hands.detail:
+            report["handDetectionDetail"] = hands.detail
     if followed or overridden:
         report["recommendationsFollowed"] = followed
         report["recommendationsOverridden"] = overridden
@@ -110,7 +122,8 @@ def build_simplification_report(
     from src.piano_learning.utils import score_utils
 
     score = score_utils.load_score(str(source_musicxml_path))
-    source_note_counts = _lh_note_counts_by_measure(score)
+    hands = score_utils.detect_hands(score)
+    source_note_counts = _lh_note_counts_by_measure(score, hands.lh_index)
     source_textures = _source_textures_by_measure(generate_analysis_of_musicxml.classify_lh_texture(score))
     recommendations = {
         recommendation.number: recommendation
@@ -140,7 +153,7 @@ def build_simplification_report(
         per_measure.append(entry)
 
     per_measure.sort(key=lambda item: item["number"])
-    return summarize_measures(per_measure)
+    return summarize_measures(per_measure, hands=hands)
 
 
 def build_music21_report(
@@ -156,10 +169,13 @@ def build_music21_report(
 
     source_score = score_utils.load_score(str(source_musicxml_path))
     simplified_score = score_utils.load_score(str(simplified_musicxml_path))
-    source_counts = _lh_note_counts_by_measure(source_score)
-    simplified_counts = _lh_note_counts_by_measure(simplified_score)
-    source_events = _lh_note_events_by_measure(source_score)
-    simplified_events = _lh_note_events_by_measure(simplified_score)
+    # Locate the LH once, on the source, and compare that same staff in both scores.
+    hands = score_utils.detect_hands(source_score)
+    lh_index = hands.lh_index
+    source_counts = _lh_note_counts_by_measure(source_score, lh_index)
+    simplified_counts = _lh_note_counts_by_measure(simplified_score, lh_index)
+    source_events = _lh_note_events_by_measure(source_score, lh_index)
+    simplified_events = _lh_note_events_by_measure(simplified_score, lh_index)
     source_textures = _source_textures_by_measure(generate_analysis_of_musicxml.classify_lh_texture(source_score))
 
     per_measure: list[dict[str, Any]] = []
@@ -182,7 +198,7 @@ def build_music21_report(
                 "planNoteCount": plan_count,
             }
         )
-    return summarize_measures(per_measure)
+    return summarize_measures(per_measure, hands=hands)
 
 
 def diff_reports(report_a: dict[str, Any], report_b: dict[str, Any]) -> dict[str, Any]:
@@ -247,14 +263,27 @@ def _plan_note_count(measure_plan: dict[str, Any]) -> int:
     return total
 
 
-def _lh_note_counts_by_measure(score: Any) -> dict[int, int]:
+def _lh_part(score: Any, lh_index: int) -> Any:
+    """
+    The LH part of ``score``, or None when it has no parts.
+
+    ``lh_index`` is required: callers locate the hands once on the *source* and pin that staff.
+    After a rewrite the LH's register can shift, so re-detecting on the output could pick the
+    other staff and compare unlike staves.
+    """
+    if not getattr(score, "parts", None):
+        return None
+    return score.parts[lh_index]
+
+
+def _lh_note_counts_by_measure(score: Any, lh_index: int) -> dict[int, int]:
     """Count sounding LH pitches per measure, expanding chords into their pitches."""
     from music21 import chord as m21chord
     from music21 import stream as m21stream
 
-    if not getattr(score, "parts", None):
+    left_hand = _lh_part(score, lh_index)
+    if left_hand is None:
         return {}
-    left_hand = score.parts[-1]
     counts: dict[int, int] = {}
     for measure in left_hand.getElementsByClass(m21stream.Measure):
         count = 0
@@ -267,7 +296,9 @@ def _lh_note_counts_by_measure(score: Any) -> dict[int, int]:
     return counts
 
 
-def _lh_note_events_by_measure(score: Any) -> dict[int, tuple[tuple[float, float, tuple[int, ...]], ...]]:
+def _lh_note_events_by_measure(
+    score: Any, lh_index: int
+) -> dict[int, tuple[tuple[float, float, tuple[int, ...]], ...]]:
     """
     Per-measure signature of the LH's sounding content: for each note/chord,
     ``(offset, duration, sorted MIDI pitches)``.
@@ -280,9 +311,9 @@ def _lh_note_events_by_measure(score: Any) -> dict[int, tuple[tuple[float, float
     from music21 import chord as m21chord
     from music21 import stream as m21stream
 
-    if not getattr(score, "parts", None):
+    left_hand = _lh_part(score, lh_index)
+    if left_hand is None:
         return {}
-    left_hand = score.parts[-1]
     events_by_measure: dict[int, tuple[tuple[float, float, tuple[int, ...]], ...]] = {}
     for measure in left_hand.getElementsByClass(m21stream.Measure):
         events: list[tuple[float, float, tuple[int, ...]]] = []

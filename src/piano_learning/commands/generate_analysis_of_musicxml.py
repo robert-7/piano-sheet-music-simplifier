@@ -547,14 +547,35 @@ def extract_harmonies(s: stream.Score) -> list[HarmonyEvent]:
     return merged
 
 
+def _hands_or_none(s: stream.Score) -> tuple[stream.Part, stream.Part] | None:
+    """
+    ``(rh, lh)`` for a two-staff score, else None.
+
+    Analysis is descriptive and runs before the simplify step enforces the two-staff contract,
+    so a one-part (or 3+ part) score returns None here instead of raising; the simplify step is
+    what rejects it. Callers decide what None means (some fall back to the first part, which is
+    an arbitrary staff for 3+ parts). Hand roles come from ``score_utils.split_hands`` (clef,
+    then register), never from staff position.
+    """
+    if len(s.parts) != 2:
+        return None
+    return score_utils.split_hands(s)
+
+
 def extract_melody(s: stream.Score) -> list[MelodyEvent]:
     """
     Extract a single top-line melody to preserve exactly.
-    Records the selection strategy (e.g., highestNoteInPart0), merges ties, and flags ornaments.
+    Reads the RH staff (see ``score_utils.locate_hands``), merges ties, and flags ornaments.
     Confidence is reduced where voices cross or ornaments obscure the principal line.
     """
     mel: list[MelodyEvent] = []
-    rh = s.parts[0].flatten().notesAndRests if len(s.parts) >= 1 else s.flatten().notesAndRests
+    hands = _hands_or_none(s)
+    if hands is not None:
+        rh_source = hands[0]
+    else:
+        # Not a two-staff score: describe the first staff rather than fail (see _hands_or_none).
+        rh_source = s.parts[0] if s.parts else s
+    rh = rh_source.flatten().notesAndRests
     for n in rh:
         if isinstance(n, note.Note):
             tie = bool(n.tie and n.tie.type in ("start", "continue", "stop"))
@@ -593,10 +614,11 @@ def classify_lh_texture(s: stream.Score) -> list[TextureSpan]:
     Tags: 'block', 'brokenArpeggio', 'alberti', 'octaves', 'stride', 'other'.
     Used to decide where and how to replace busy figures with simpler blocks.
     """
-    if len(s.parts) < 2:
+    hands = _hands_or_none(s)
+    if hands is None:
         return []
 
-    lh = s.parts[-1]  # assume last part = LH for piano scores
+    lh = hands[1]
     spans: list[TextureSpan] = []
 
     def smallest_unit(measure: stream.Measure) -> str:
@@ -762,9 +784,10 @@ def extract_ranges(s: stream.Score) -> Ranges:
             "max": note.Note(max_midi).nameWithOctave,
         }
 
-    if len(s.parts) >= 2:
-        rh = part_range(s.parts[0])
-        lh = part_range(s.parts[-1])
+    hands = _hands_or_none(s)
+    if hands is not None:
+        rh = part_range(hands[0])
+        lh = part_range(hands[1])
     elif len(s.parts) == 1:
         # Single part: rough split by pitch median to emulate RH/LH bounds
         p = s.parts[0]
@@ -850,9 +873,10 @@ def _tempo_at(measure_number: int, tempi: list[TempoSpan]) -> float:
 
 def _lh_span_semitones_by_measure(s: stream.Score) -> dict[int, int]:
     """Left-hand pitch span (semitones) per measure, for measures with >=1 note."""
-    if len(s.parts) < 2:
+    hands = _hands_or_none(s)
+    if hands is None:
         return {}
-    lh = s.parts[-1]
+    lh = hands[1]
     spans: dict[int, int] = {}
     for m in lh.getElementsByClass(stream.Measure):
         midis: list[int] = []

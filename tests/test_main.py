@@ -1,9 +1,13 @@
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
+
+from music21 import note
+from music21 import stream
 
 import main
 
@@ -106,6 +110,76 @@ class MainCliTests(unittest.TestCase):
 
         self.assertEqual(main.resolve_simplifier(args), main.SIMPLIFIER_OPENAI)
         main.validate_simplifier_args(args)
+
+    def _run_generate_simplified_pdf_failing(self, argv_tail, error):
+        with tempfile.TemporaryDirectory() as tmp:
+            argv = ["main.py", "--out-dir", tmp, "generate_simplified_pdf", *argv_tail]
+            with (
+                mock.patch.object(sys, "argv", argv),
+                mock.patch.object(main.logging, "basicConfig"),
+                mock.patch.object(main, "run_simplification_backend", side_effect=error),
+                self.assertLogs(main.logger, level="ERROR") as logs,
+                self.assertRaises(SystemExit) as raised,
+            ):
+                main.main()
+        return raised.exception.code, "\n".join(logs.output)
+
+    def test_generate_simplified_pdf_exits_nonzero_and_names_the_musicxml_input(self):
+        code, log = self._run_generate_simplified_pdf_failing(
+            ["--musicxml_path", "user/input/one_part.musicxml"],
+            ValueError("expected exactly 2 parts, got 1"),
+        )
+
+        self.assertEqual(code, 1)
+        self.assertIn("user/input/one_part.musicxml", log)
+        self.assertNotIn("None", log.splitlines()[0])
+
+    def _write_score_with_parts(self, directory: str, count: int) -> str:
+        score = stream.Score()
+        for index in range(count):
+            part = stream.Part()
+            bar = stream.Measure(number=1)
+            bar.insert(0, note.Note("C4", quarterLength=4.0))
+            part.append(bar)
+            score.append(part)
+        path = Path(directory) / f"{count}_parts.musicxml"
+        score.write("musicxml", fp=str(path))
+        return str(path)
+
+    def test_unsupported_part_counts_are_refused_by_the_cli_with_nothing_written(self):
+        for count in (1, 3):
+            with self.subTest(parts=count), tempfile.TemporaryDirectory() as tmp:
+                input_path = self._write_score_with_parts(tmp, count)
+                out_dir = Path(tmp) / "out"
+                argv = ["main.py", "--out-dir", str(out_dir), "generate_simplified_pdf", "--musicxml_path", input_path]
+
+                with (
+                    mock.patch.object(sys, "argv", argv),
+                    mock.patch.object(main.logging, "basicConfig"),
+                    self.assertLogs(level="ERROR") as logs,
+                    self.assertRaises(SystemExit) as raised,
+                ):
+                    main.main()
+
+                self.assertEqual(raised.exception.code, 1)
+                self.assertIn("exactly 2 parts", "\n".join(logs.output))
+                self.assertEqual(list(out_dir.glob("*.musicxml")), [])
+                self.assertEqual(list(out_dir.glob("*.pdf")), [])
+
+    def test_generate_simplified_musicxml_refuses_a_one_part_score(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            input_path = self._write_score_with_parts(tmp, 1)
+            out_dir = Path(tmp) / "out"
+            argv = ["main.py", "--out-dir", str(out_dir), "generate_simplified_musicxml", input_path]
+
+            with (
+                mock.patch.object(sys, "argv", argv),
+                mock.patch.object(main.logging, "basicConfig"),
+                self.assertRaisesRegex(ValueError, "exactly 2 parts"),
+            ):
+                main.main()
+
+            self.assertEqual(list(out_dir.glob("*.musicxml")), [])
 
     def test_apply_simplification_plan_parser(self):
         parser = main.build_parser()

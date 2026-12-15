@@ -13,6 +13,7 @@ from music21 import note
 from music21 import stream
 
 from src.piano_learning.utils import metadata_utils
+from src.piano_learning.utils import musicxml_rewriter
 from src.piano_learning.utils import run_artifacts
 from src.piano_learning.utils import score_utils
 from src.piano_learning.utils import simplification_report
@@ -112,13 +113,14 @@ def reduce_left_hand_in_score_to_chords(
     window: Literal["beat", "measure"] = "beat",
 ) -> stream.Score:
     """
-    Return the same Score with the last part (assumed LH) reduced to block chords in-place.
-    Only LH measures are modified; RH and other parts are preserved.
-    """
-    if not s.parts:
-        return s
+    Return the same Score with the left-hand staff reduced to block chords in-place.
 
-    lh_part = s.parts[-1]
+    The LH staff is chosen by ``score_utils.locate_hands`` (clef, then register), not by
+    position, and a score that is not exactly two staves raises ``ValueError`` before anything is
+    modified. Only LH measures are modified; the RH is preserved.
+    """
+    _, lh_index = score_utils.locate_hands(s)
+    lh_part = s.parts[lh_index]
     reduced_lh = reduce_left_hand_part_to_chords(lh_part, window=window)
 
     # Replace contents of each LH measure with reduced chords while preserving measure containers
@@ -161,11 +163,53 @@ def generate_simplified_musicxml_using_music21(musicxml_path: str, out_dir: str 
     # Log the request characteristics for parity with the OpenAI path (issue #72).
     logger.info("music21 simplification request: mode=local, window=%s", window)
 
+    try:
+        return _simplify(musicxml_path, out_dir, window)
+    except Exception as exc:
+        # The staged export means a failure here never replaces an earlier good output, so say so,
+        # and leave the same failed run_summary.json the OpenAI backend writes.
+        logger.error(
+            "music21 simplification of %s failed (%s). No output written; any previous output is kept.",
+            musicxml_path,
+            exc,
+        )
+        _write_failed_run_summary(musicxml_path, out_dir, window, exc)
+        raise
+
+
+def _write_failed_run_summary(musicxml_path: str, out_dir: str, window: str, error: Exception) -> None:
+    """Record a failed run; never let the bookkeeping mask the original error."""
+    try:
+        Path(out_dir).mkdir(parents=True, exist_ok=True)
+        summary = run_artifacts.build_run_summary(
+            input_source="musicxml",
+            input_path=str(musicxml_path),
+            stem=Path(musicxml_path).stem,
+            simplifier="music21",
+            outcome="failed",
+            out_dir=out_dir,
+            mode="local",
+            request={"window": window},
+            error=f"{type(error).__name__}: {error}",
+            artifact_roles=["simplified_musicxml", "simplification_report"],
+        )
+        run_artifacts.write_run_summary(out_dir, summary)
+    except Exception:
+        logger.exception("Failed to write failed run summary for music21 output.")
+
+
+def _simplify(musicxml_path: str, out_dir: str, window: Literal["beat", "measure"]) -> str:
     s = score_utils.load_score(musicxml_path)
 
-    # OMR sources (Audiveris) carry inconsistent per-measure voices that crash music21's
-    # export (see score_utils.dissolve_voices). Flatten them before touching or writing the score.
-    score_utils.dissolve_voices(s)
+    # Only the LH is rewritten. Its OMR voices are flattened first (see score_utils.dissolve_voices):
+    # the reducer wants one voice and the rest-filling below would otherwise hit the same
+    # music21 voice-id crash. The RH keeps its voices, and is written back as read
+    # (score_utils.write_musicxml) so a polyphonic or malformed RH is never re-notated.
+    # locate_hands also rejects unsupported part counts before anything is modified.
+    hands = score_utils.detect_hands(s)
+    score_utils.log_hands(hands)
+    lh_index = hands.lh_index
+    score_utils.dissolve_voices(s.parts[lh_index])
 
     # Reduce LH to block chords
     s_reduced = reduce_left_hand_in_score_to_chords(s, window=window)
@@ -173,11 +217,23 @@ def generate_simplified_musicxml_using_music21(musicxml_path: str, out_dir: str 
     # Ensure output dir exists and write simplified MusicXML
     basename = Path(musicxml_path).stem
     Path(out_dir).mkdir(parents=True, exist_ok=True)
-    out_path = run_artifacts.artifact_path(out_dir, basename, "simplified_musicxml")
+    out_path = Path(run_artifacts.artifact_path(out_dir, basename, "simplified_musicxml"))
     # Preserve the source title/composer and drop music21's export placeholders
     # (source-filename title, "Music21" composer) before writing.
     metadata_utils.normalize_output_metadata(s_reduced, source_name=musicxml_path)
-    s_reduced.write("musicxml", fp=str(out_path))
+    # Without music21's re-notation pass nothing fills the LH's gaps, so rest them explicitly
+    # (as that pass would) -- on the LH only.
+    s_reduced.parts[lh_index].makeRests(fillGaps=True, inPlace=True)
+    # Stage the export and verify it against the *original* source (not the in-memory copy, which
+    # the reducer has already rewritten) before replacing any previous good file.
+    staged_path = out_path.with_name(f".{out_path.stem}.tmp{out_path.suffix}")
+    try:
+        score_utils.write_musicxml(s_reduced, staged_path)
+        musicxml_rewriter.validate_musicxml_against_source(musicxml_path, staged_path)
+        staged_path.replace(out_path)
+    finally:
+        # Runs on Ctrl-C too; after a successful replace the staged file is already gone.
+        staged_path.unlink(missing_ok=True)
     logger.info(f"Wrote simplified MusicXML to {out_path} using music21.")
 
     # Emit a simplification report so this path is comparable to the OpenAI path

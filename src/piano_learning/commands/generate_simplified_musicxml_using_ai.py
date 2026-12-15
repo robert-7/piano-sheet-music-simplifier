@@ -9,6 +9,7 @@ from src.piano_learning.commands import generate_analysis_of_musicxml
 from src.piano_learning.utils import musicxml_rewriter
 from src.piano_learning.utils import openai_utils
 from src.piano_learning.utils import run_artifacts
+from src.piano_learning.utils import score_utils
 from src.piano_learning.utils import simplification_plan
 from src.piano_learning.utils import simplification_report
 from src.piano_learning.utils import template_utils
@@ -174,6 +175,11 @@ def generate_simplified_musicxml(
         report = simplification_report.build_simplification_report(musicxml_path, plan)
         simplification_report.write_report(report, out_dir, stem)
         report_highlights = run_artifacts.report_highlights_from_report(report)
+        # The hands were located on the source while building the report; say how, once per run.
+        lh_index = report["lhPartIndex"]
+        score_utils.log_hands(
+            score_utils.Hands(1 - lh_index, lh_index, report["handDetection"], report.get("handDetectionDetail"))
+        )
         if report["unmodifiedFlag"]:
             logger.warning("⚠️ Nearly unmodified output: %s", simplification_report.summary_line(report))
         else:
