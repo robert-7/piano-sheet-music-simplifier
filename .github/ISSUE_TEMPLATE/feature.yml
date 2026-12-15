@@ -1,0 +1,36 @@
+---
+name: Feature request
+description: Propose a new capability for pianists or contributors.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use a specific title and link related issues. Share only excerpts you can publish.
+        Remove API keys and personal information from run artifacts.
+  - type: textarea
+    id: feature-1
+    attributes:
+      label: User need
+      description: "Who needs this and where does the current workflow fall short?"
+    validations:
+      required: true
+  - type: textarea
+    id: feature-2
+    attributes:
+      label: Proposed workflow
+      description: "Walk through one example from input to result. Include important failure cases."
+    validations:
+      required: true
+  - type: textarea
+    id: feature-3
+    attributes:
+      label: Acceptance criteria
+      description: "List observable outcomes as Markdown tasks, one per line beginning with - [ ]."
+    validations:
+      required: true
+  - type: textarea
+    id: feature-4
+    attributes:
+      label: Scope and related work
+      description: "What can wait? Link supporting issues, alternatives or dependencies."

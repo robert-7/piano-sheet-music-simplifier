@@ -1,0 +1,38 @@
+---
+name: Investigation
+description: Gather evidence to resolve an open technical or musical question.
+labels: ["spike"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use a specific title and link related issues. Share only excerpts you can publish.
+        Remove API keys and personal information from run artifacts.
+  - type: textarea
+    id: investigation-1
+    attributes:
+      label: Decision to make
+      description: "What question needs answering, and which work depends on it?"
+    validations:
+      required: true
+  - type: textarea
+    id: investigation-2
+    attributes:
+      label: Context and hypotheses
+      description: "Describe observations, uncertainties and plausible alternatives."
+    validations:
+      required: true
+  - type: textarea
+    id: investigation-3
+    attributes:
+      label: Experiment
+      description: "Identify a baseline, inputs, comparison method and any time or API budget."
+    validations:
+      required: true
+  - type: textarea
+    id: investigation-4
+    attributes:
+      label: Decision criteria
+      description: "What evidence would change the decision? Describe how to record results and follow-up work."
+    validations:
+      required: true

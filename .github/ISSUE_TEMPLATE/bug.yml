@@ -1,0 +1,41 @@
+---
+name: Bug report
+description: Report incorrect music, failed conversions or unexpected behavior.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use a specific title and link related issues. Share only excerpts you can publish.
+        Remove API keys and personal information from run artifacts.
+  - type: textarea
+    id: bug-1
+    attributes:
+      label: Impact
+      description: "What went wrong? Identify the affected staff, measure or stage."
+    validations:
+      required: true
+  - type: textarea
+    id: bug-2
+    attributes:
+      label: Steps to reproduce
+      description: "Include the exact command, flags and a minimal shareable score or fixture."
+    validations:
+      required: true
+  - type: textarea
+    id: bug-3
+    attributes:
+      label: Expected and observed results
+      description: "Compare the intended result with actual notes, timing, exit status or errors."
+    validations:
+      required: true
+  - type: textarea
+    id: bug-4
+    attributes:
+      label: Environment and evidence
+      description: "Include commit, backend, tool versions and sanitized logs if available."
+  - type: textarea
+    id: bug-5
+    attributes:
+      label: Regression check
+      description: "What example should pass after the fix?"
