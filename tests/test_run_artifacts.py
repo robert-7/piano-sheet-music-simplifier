@@ -106,6 +106,8 @@ class RunSummaryTests(unittest.TestCase):
             "measuresChanged": 12,
             "pctChanged": 60.0,
             "unmodifiedFlag": False,
+            "lhPartIndex": 1,
+            "handDetection": "clef",
             "lhNoteCountDelta": {"source": 100, "plan": 60, "delta": -40},
             "perMeasure": [{"number": 1}],  # dropped from highlights
         }
@@ -118,6 +120,8 @@ class RunSummaryTests(unittest.TestCase):
                 "pctChanged": 60.0,
                 "lhNoteDelta": -40,
                 "unmodifiedFlag": False,
+                "lhPartIndex": 1,
+                "handDetection": "clef",
             },
         )
         self.assertNotIn("perMeasure", highlights)

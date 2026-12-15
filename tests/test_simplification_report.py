@@ -6,7 +6,11 @@ from music21 import chord
 from music21 import note
 from music21 import stream
 
+from src.piano_learning.commands import generate_simplified_musicxml_using_music21 as music21_cmd
+from src.piano_learning.utils import run_artifacts
+from src.piano_learning.utils import score_utils
 from src.piano_learning.utils import simplification_report
+from tests import fixtures
 
 
 def _measure(number, changed, plan_texture, source_notes, plan_notes, **extra):
@@ -225,6 +229,87 @@ class BuildMusic21ReportTests(unittest.TestCase):
 
         self.assertFalse(report["perMeasure"][0]["changed"])
         self.assertEqual(report["measuresChanged"], 0)
+
+
+class ReportPinsTheLeftHandOnTheSourceTests(unittest.TestCase):
+    def test_a_rewritten_lh_above_the_rh_is_still_compared_as_the_lh(self):
+        # No clefs, so hands are found by register. The "simplified" LH sits above the RH, so
+        # locating the hands again on it would swap the staves and compare the RH instead.
+        def score(lh_pitches):
+            built = stream.Score()
+            for pitches in (["C5", "E5", "G5", "C6"], lh_pitches):
+                part = stream.Part()
+                bar = stream.Measure(number=1)
+                for beat, name in enumerate(pitches):
+                    bar.insert(float(beat), note.Note(name, quarterLength=1.0))
+                part.append(bar)
+                built.append(part)
+            return built
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source_path = Path(tmp) / "source.musicxml"
+            output_path = Path(tmp) / "output.musicxml"
+            score(["C3", "E3", "G3", "C4"]).write("musicxml", fp=str(source_path))
+            score(["C7", "E7"]).write("musicxml", fp=str(output_path))
+
+            report = simplification_report.build_music21_report(source_path, output_path)
+
+        entry = report["perMeasure"][0]
+        self.assertEqual((entry["sourceNoteCount"], entry["planNoteCount"]), (4, 2))
+        self.assertEqual(report["lhPartIndex"], 1)
+
+
+class MusicXmlReportStaffOrderTests(unittest.TestCase):
+    def test_reversed_staves_report_the_same_change_as_standard_order(self):
+        reports = {}
+        for bass_first in (False, True):
+            with tempfile.TemporaryDirectory() as tmp:
+                tmp_path = Path(tmp)
+                source_path = tmp_path / "source.musicxml"
+                fixtures.reversible_staff_score(bass_first).write("musicxml", fp=str(source_path))
+                result = music21_cmd.generate_simplified_musicxml_using_music21(
+                    str(source_path), out_dir=str(tmp_path / "out")
+                )
+                reports[bass_first] = simplification_report.build_music21_report(source_path, result)
+
+        self.assertGreater(reports[True]["pctChanged"], 0)
+        self.assertEqual(reports[True]["pctChanged"], reports[False]["pctChanged"])
+        self.assertEqual(reports[True]["lhNoteCountDelta"], reports[False]["lhNoteCountDelta"])
+
+
+class ReportRecordsHandDetectionTests(unittest.TestCase):
+    def test_music21_report_records_which_staff_was_the_lh_and_how(self):
+        for bass_first, lh_index in ((False, 1), (True, 0)):
+            with self.subTest(bass_first=bass_first), tempfile.TemporaryDirectory() as tmp:
+                tmp_path = Path(tmp)
+                source_path = tmp_path / "source.musicxml"
+                fixtures.reversible_staff_score(bass_first).write("musicxml", fp=str(source_path))
+                result = music21_cmd.generate_simplified_musicxml_using_music21(
+                    str(source_path), out_dir=str(tmp_path / "out")
+                )
+
+                report = simplification_report.build_music21_report(source_path, result)
+
+                self.assertEqual(report["lhPartIndex"], lh_index)
+                self.assertEqual(report["handDetection"], "clef")
+
+    def test_openai_report_records_it_too(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source_path = Path(tmp) / "source.musicxml"
+            fixtures.reversible_staff_score(True).write("musicxml", fp=str(source_path))
+            plan = {"measures": [{"number": 1, "texture": "preserve"}]}
+
+            report = simplification_report.build_simplification_report(source_path, plan)
+
+            self.assertEqual((report["lhPartIndex"], report["handDetection"]), (0, "clef"))
+
+    def test_run_summary_highlights_carry_the_hand_detection(self):
+        report = simplification_report.summarize_measures([], hands=score_utils.Hands(0, 1, "order", "guess"))
+
+        highlights = run_artifacts.report_highlights_from_report(report)
+
+        self.assertEqual(highlights["handDetection"], "order")
+        self.assertEqual(highlights["lhPartIndex"], 1)
 
 
 class WriteAndLoadReportTests(unittest.TestCase):

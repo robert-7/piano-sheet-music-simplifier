@@ -322,7 +322,9 @@ def main():
         except Exception as e:
             # Log the full traceback, not just str(e): bare exceptions like KeyError('2')
             # are meaningless without the stack that produced them.
-            logger.exception(f"Error processing {args.pdf_path}. Logs can be found in {out_dir}: {e}")
+            input_path = args.pdf_path or args.musicxml_path
+            logger.exception(f"Error processing {input_path}. Logs can be found in {out_dir}: {e}")
+            exit(1)
 
     elif args.command == "convert_pdf_to_musicxml":
         from src.piano_learning.commands import convert_pdf_to_musicxml

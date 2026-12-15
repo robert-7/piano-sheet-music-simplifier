@@ -71,7 +71,7 @@ A single per-run index. Fields that only apply to the OpenAI path (`request`,
   "request": {"timeoutSeconds": 900, "maxOutputTokens": 24000, "reasoningEffort": "medium", "reasoningSummary": "detailed"},
   "outcome": "success",
   "error": null,
-  "reportHighlights": {"measuresTotal": 20, "measuresChanged": 12, "pctChanged": 60.0, "lhNoteDelta": -40, "unmodifiedFlag": false},
+  "reportHighlights": {"measuresTotal": 20, "measuresChanged": 12, "pctChanged": 60.0, "lhNoteDelta": -40, "unmodifiedFlag": false, "lhPartIndex": 1, "handDetection": "clef"},
   "validation": {"status": "passed", "error": null},
   "artifacts": [
     {"role": "prompt_system", "file": "Song_prompt_system.txt", "exists": true}

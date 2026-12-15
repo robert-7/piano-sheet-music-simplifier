@@ -6,6 +6,7 @@ from music21 import note
 from music21 import stream
 
 from src.piano_learning.commands import generate_analysis_of_musicxml as gena
+from tests import fixtures
 
 
 def _c_major_one_chord_score():
@@ -141,6 +142,33 @@ class PrescriptiveAnalysisTests(unittest.TestCase):
         by_number = {r.number: r for r in recommendations}
         self.assertIn("wide LH span", by_number[1].reason)
         self.assertNotIn("wide LH span", by_number[2].reason)
+
+
+class StaffOrderTests(unittest.TestCase):
+    def test_reversed_staves_give_the_same_melody_and_lh_texture_as_standard(self):
+        standard = fixtures.reversible_staff_score(bass_first=False)
+        reversed_order = fixtures.reversible_staff_score(bass_first=True)
+
+        melody = gena.extract_melody(reversed_order)
+
+        self.assertEqual(melody, gena.extract_melody(standard))
+        self.assertEqual({event.pitch for event in melody}, {"C5", "D5"})
+        textures = gena.classify_lh_texture(reversed_order)
+        self.assertEqual(textures, gena.classify_lh_texture(standard))
+        self.assertTrue(textures)
+
+    def test_hand_ranges_follow_the_clef_not_the_staff_order(self):
+        ranges = gena.extract_ranges(fixtures.reversible_staff_score(bass_first=True))
+
+        self.assertEqual(ranges.RH, {"min": "C5", "max": "D5"})
+        self.assertEqual(ranges.LH, {"min": "C2", "max": "E3"})
+
+    def test_lh_span_is_measured_on_the_bass_staff_when_reversed(self):
+        standard = gena._lh_span_semitones_by_measure(fixtures.reversible_staff_score(False))
+        reversed_order = gena._lh_span_semitones_by_measure(fixtures.reversible_staff_score(True))
+
+        self.assertEqual(reversed_order, standard)
+        self.assertEqual(standard[1], 16)  # C2 to E3
 
 
 if __name__ == "__main__":
