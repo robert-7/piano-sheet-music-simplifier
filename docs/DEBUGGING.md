@@ -17,12 +17,12 @@ analysis, simplification or plan application. The CLI checks partwise XML and
 compressed MXL before normalization. The scanned PDF workflow also saves the
 original Audiveris bytes as `<export filename>.raw` before metadata backfill.
 
-- `passed` allows processing to continue. Compare pitches and rhythms with the
+* `passed` allows processing to continue. Compare pitches and rhythms with the
   printed page when recognition is uncertain.
-- `error` stops the run. Check the XML or archive if unreadable. For timing
+* `error` stops the run. Check the XML or archive if unreadable. For timing
   errors, compare the observed and expected end positions in quarter notes.
   In 3/4, an end of 3.5 exceeds the bar by one eighth note.
-- `review` pauses processing when a staff has no events. Confirm the missing
+* `review` pauses processing when a staff has no events. Confirm the missing
   notes or write an explicit rest if the staff really is silent.
 
 Use the one-based `measureIndex` within the part when printed measure numbers
