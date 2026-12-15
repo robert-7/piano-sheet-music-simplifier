@@ -13,12 +13,16 @@ flowchart LR
 
     %% Direct MusicXML path
     A2 --> B
+    A1 -. preserve Audiveris export .-> RAW[Raw MusicXML copy]
+    B --> V{Source validation}
+    V -. findings .-> VR[Source validation report]
+    V -- passed --> OK[Checked score]
 
     %% Analyze MusicXML
-    B -- generate_analysis_of_musicxml --> C[Analysis JSON]
+    OK -- generate_analysis_of_musicxml --> C[Analysis JSON]
 
     %% Simplify MusicXML
-    B -- generate_simplified_musicxml --> P[LH Simplification Plan JSON]
+    OK -- generate_simplified_musicxml --> P[LH Simplification Plan JSON]
     C -. "compact analysis + prescriptiveLH recommendations" .- P
     P -- deterministic rewrite --> D[Simplified MusicXML]
 
@@ -42,6 +46,8 @@ flowchart LR
         D --> O1
         R --> O1
         S --> O1
+        RAW --> O1
+        VR --> O1
     end
 
     %% External tools (behind the commands)
@@ -55,10 +61,20 @@ flowchart LR
 
     %% Show tool involvement (informational)
     A1 -. uses .-> W
-    B  -. uses .-> X
+    P -. optional .-> X
     D  -. uses .-> Y
     D  -. optional .-> Z
 ```
+
+## Source validation
+
+The conversion command saves the original export before metadata backfill.
+Standalone conversion returns readable scores with timing warnings so a pianist
+can inspect and correct a copy. An unreadable file or an aborted scan stops conversion.
+Analysis, plan application and both simplifiers require a passing score. This
+prevents a missing staff from becoming an apparent rest or a timing error from
+reaching paid inference. Review the [source report](DEBUGGING.md#check-the-source-before-simplifying)
+and rerun with the corrected file.
 
 ## Hand (staff) detection and output validation
 

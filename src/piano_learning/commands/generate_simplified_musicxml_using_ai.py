@@ -18,6 +18,13 @@ from src.piano_learning.utils.source_validation import validate_source
 logger = logging.getLogger(__name__)
 
 
+def _require_out_dir(out_dir: Path) -> None:
+    if not out_dir.exists():
+        raise FileNotFoundError(f"Output directory does not exist: {out_dir}")
+    if not out_dir.is_dir():
+        raise NotADirectoryError(f"Output path is not a directory: {out_dir}")
+
+
 def generate_simplified_musicxml(
     musicxml_path: str,
     out_dir: Path,
@@ -76,11 +83,8 @@ def generate_simplified_musicxml(
     validation_state: dict[str, object] | None = None
     report_highlights: dict[str, object] | None = None
 
-    if not out_dir.exists():
-        raise FileNotFoundError(f"Output directory does not exist: {out_dir}")
-    if not out_dir.is_dir():
-        raise NotADirectoryError(f"Output path is not a directory: {out_dir}")
-    validate_source(p, out_dir, "openai")
+    _require_out_dir(out_dir)
+    validate_source(p, out_dir, "openai", mode=mode, model=model)
     try:
         analysis = generate_analysis_of_musicxml.build_analysis_bundle(musicxml_path)
         measure_grid = musicxml_rewriter.get_measure_grid(musicxml_path)
@@ -227,14 +231,10 @@ def generate_chatgpt_prompts_for_simplified_musicxml(musicxml_path: str, out_dir
     Generates ChatGPT prompts for a given MusicXML file and writes them to a single file in out_dir.
     Assumes out_dir already exists and is a directory (caller is responsible for creation).
     """
-    # Validate out_dir is provided by the caller and exists
-    if not out_dir.exists():
-        raise FileNotFoundError(f"Output directory does not exist: {out_dir}")
-    if not out_dir.is_dir():
-        raise NotADirectoryError(f"Output path is not a directory: {out_dir}")
+    _require_out_dir(out_dir)
 
     base_for_prompts = Path(__file__).resolve().parents[1] / "resources"
-    validate_source(Path(musicxml_path), out_dir, "openai")
+    validate_source(Path(musicxml_path), out_dir, "openai", mode="manual")
     base_file_name = Path(musicxml_path).stem
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     ctx = {"BASENAME": base_file_name, "TIMESTAMP": timestamp}

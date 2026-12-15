@@ -19,11 +19,20 @@ original Audiveris bytes as `<export filename>.raw` before metadata backfill.
 
 * `passed` allows processing to continue. Compare pitches and rhythms with the
   printed page when recognition is uncertain.
-* `error` stops the run. Check the XML or archive if unreadable. For timing
+* `error` stops automatic processing. Check the XML or archive if unreadable. For timing
   errors, compare the observed and expected end positions in quarter notes.
   In 3/4, an end of 3.5 exceeds the bar by one eighth note.
-* `review` pauses processing when a staff has no events. Confirm the missing
+* `review` stops automatic processing for ambiguous omissions. Confirm the missing
   notes or write an explicit rest if the staff really is silent.
+
+Standalone `convert_pdf_to_musicxml` finishes metadata backfill and returns the
+export with a warning if the scan completed with findings. An aborted scan
+still fails. A blocked run records `stage` and `validation.status` in the run
+summary. Standalone stages have a null `simplifier`. The source report includes
+up to 500 findings. Use `ruleCounts` for totals when `truncated` is true.
+`validationAborted` indicates an incomplete scan. Without a declared meter
+the validator skips bar-length checks and counts these bars in
+`measuresWithoutMeter`. A full-bar forward on a known staff accounts for silence.
 
 For two-part scores, `measure_sequence_mismatch` marks the first place where
 the parts disagree. Compare `referenceMeasure` with `measure` at that position
@@ -47,6 +56,8 @@ run summary links to the source report even when validation blocks the run.
 
 | Category | File | What it answers | Backend |
 | --- | --- | --- | --- |
+| Source | `source_validation_report.json` | Timing, staff and part findings before simplification | both |
+| Source | `<export filename>.raw` | Audiveris output before metadata backfill | PDF input |
 | Prompt inputs | `<stem>_prompt_system.txt` | The system instructions sent to the model | openai |
 | Prompt inputs | `<stem>_prompt_user.txt` | The full user prompt (schema + compact analysis) sent to the model | openai |
 | Prompt inputs | `<stem>_prompt_compact_analysis.json` | The compact analysis the model was asked to plan from | openai |

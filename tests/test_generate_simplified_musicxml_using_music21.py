@@ -35,6 +35,8 @@ class GenerateSimplifiedMusicxmlUsingMusic21Tests(unittest.TestCase):
 
             summaries = list(out_dir.glob("run_summary.json"))
             self.assertEqual(len(summaries), 1)
+            artifacts = json.loads(summaries[0].read_text())["artifacts"]
+            self.assertIn({"role": "source_validation", "file": "source_validation_report.json", "exists": True}, artifacts)
 
             # RH must be untouched; only the LH is simplified.
             output_score = score_utils.load_score(result_path)
@@ -381,7 +383,7 @@ class RealOmrScoreTests(unittest.TestCase):
     def _assert_completes_and_keeps_right_hand(self, name: str):
         source = fixtures.real_omr_path(name)
         with tempfile.TemporaryDirectory() as tmp:
-            if name in ("omr_overfull_bar", "omr_bar_overshoot"):
+            if name in fixtures.OMR_OVERFULL:
                 with self.assertRaisesRegex(ValueError, "overfull_measure"):
                     music21_cmd.generate_simplified_musicxml_using_music21(source, tmp)
                 # Preserve the original regression check on the export layer.

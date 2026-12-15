@@ -2,8 +2,15 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import xml.etree.ElementTree as ET
+import zlib
+from collections import Counter
+from dataclasses import dataclass
+from dataclasses import field
+from datetime import datetime
+from datetime import timezone
 from fractions import Fraction
 from itertools import zip_longest
 from pathlib import Path
@@ -18,7 +25,63 @@ MAX_SCORE_BYTES = 32 * 1024 * 1024
 MAX_MANIFEST_BYTES = 64 * 1024
 
 
+logger = logging.getLogger(__name__)
+MAX_FINDINGS = 500
+ERROR = "error"
+REVIEW = "review"
+PASSED = "passed"
+
+
+class SourceValidationError(ValueError):
+    """The source needs correction or review before processing."""
+
+
+def _safe(value: str) -> str:
+    """Keep XML labels and parser messages bounded and on one line."""
+    return "".join(c if c.isprintable() else " " for c in value[:128])
+
+
+@dataclass
+class _Findings:
+    items: list[dict[str, Any]] = field(default_factory=list)
+    counts: Counter[str] = field(default_factory=Counter)
+    rules: Counter[str] = field(default_factory=Counter)
+    aborted: bool = False
+    unmetered: int = 0
+
+    def append(self, finding: dict[str, Any]) -> None:
+        severity = finding["severity"]
+        first = not self.counts[severity]
+        self.counts[severity] += 1
+        self.rules[finding["rule"]] += 1
+        if len(self.items) >= MAX_FINDINGS:
+            if not first:
+                return
+            # Preserve the first of both severities even if a lot of warnings came first.
+            self.items.pop()
+        self.items.append({k: _safe(v) if isinstance(v, str) else v for k, v in finding.items()})
+
+    def report(self, path: Path) -> dict[str, Any]:
+        total = self.counts.total()
+        status = ERROR if self.counts[ERROR] else REVIEW if total else PASSED
+        return dict(
+            schemaVersion=1,
+            source=str(path),
+            status=status,
+            checkedAt=datetime.now(timezone.utc).isoformat(),
+            findingCount=total,
+            counts=dict(self.counts),
+            ruleCounts=dict(self.rules),
+            truncated=total > len(self.items),
+            validationAborted=self.aborted,
+            measuresWithoutMeter=self.unmetered,
+            findings=self.items,
+        )
+
+
 class _Reader(Protocol):
+    """Both ZipExtFile and a regular binary stream support a bounded read."""
+
     def read(self, size: int, /) -> bytes: ...
 
 
@@ -38,8 +101,8 @@ def _read_score(path: Path) -> ET.Element:
             with archive.open("META-INF/container.xml") as manifest:
                 container = _read_xml(manifest, MAX_MANIFEST_BYTES)
             rootfile = container.find("./{*}rootfiles/{*}rootfile")
-            if rootfile is None:
-                raise ValueError("Missing MXL rootfile")
+            if rootfile is None or not rootfile.get("full-path"):
+                raise ValueError("Missing MXL rootfile full-path")
             with archive.open(rootfile.attrib["full-path"]) as score:
                 root = _read_xml(score, MAX_SCORE_BYTES)
     else:
@@ -74,7 +137,7 @@ def _meter(time: ET.Element) -> Fraction | None:
     return total
 
 
-def _check_alignment(parts: list[ET.Element], findings: list[dict[str, Any]]) -> None:
+def _check_alignment(parts: list[ET.Element], findings: _Findings) -> None:
     """Compare piano parts in document order, including pickups and repeated labels."""
     if len(parts) != 2:
         return
@@ -86,7 +149,7 @@ def _check_alignment(parts: list[ET.Element], findings: list[dict[str, Any]]) ->
         if right is None or expected != actual:
             findings.append(
                 dict(
-                    severity="review",
+                    severity=REVIEW,
                     rule="measure_sequence_mismatch",
                     part=other.get("id"),
                     measureIndex=index,
@@ -99,154 +162,235 @@ def _check_alignment(parts: list[ET.Element], findings: list[dict[str, Any]]) ->
             break
 
 
-def _check_part(part: ET.Element, findings: list[dict[str, Any]]) -> None:
-    divisions = None
-    staves = 1
-    meters: dict[int, Fraction | None] = {}
+def _staff_number(text: str, name: str) -> int:
+    if not re.fullmatch(r"[0-9]{1,3}", text.strip()) or not 1 <= int(text) <= 128:
+        raise ValueError(f"Invalid {name}, expected 1 to 128")
+    return int(text)
+
+
+@dataclass
+class _PartState:
+    divisions: Fraction | None = None
+    staves: int = 1
+    meters: dict[int, Fraction | None] = field(default_factory=dict)
+
+    def update(self, attributes: ET.Element) -> None:
+        if attributes.find("divisions") is not None:
+            try:
+                self.divisions = _positive(attributes.findtext("divisions"))
+            except ValueError as exc:
+                raise ValueError(f"Invalid divisions ({exc})") from exc
+        if attributes.find("staves") is not None:
+            self.staves = _staff_number(attributes.findtext("staves", ""), "staves")
+        for time in attributes.findall("time"):
+            try:
+                meter = _meter(time)
+            except ValueError as exc:
+                raise ValueError("Invalid time signature beats or beat-type") from exc
+            if "number" in time.attrib:
+                self.meters[_staff_number(time.attrib["number"], "time number")] = meter
+            else:
+                self.meters = {0: meter}
+
+
+def _check_part(part: ET.Element, findings: _Findings) -> None:
+    state = _PartState()
     for index, measure in enumerate(part.findall("measure"), 1):
         location = dict(part=part.get("id"), measure=measure.get("number"), measureIndex=index)
-        cursor = Fraction(0)
-        onset = Fraction(0)
-        anchor = None
-        seen: set[int] = set()
-        ends: dict[tuple[int, str], Fraction] = {}
-        timing_invalid = False
-        for event in measure:
-            if event.tag in ("backup", "forward"):
-                anchor = None
-            if event.tag == "attributes":
-                if event.find("divisions") is not None:
-                    divisions = _positive(event.findtext("divisions"))
-                staves = int(event.findtext("staves", str(staves)))
-                if not 1 <= staves <= 128:
-                    raise ValueError(f"Unsupported staff count {staves} in measure {measure.get('number')}")
-                for time in event.findall("time"):
-                    if "number" in time.attrib:
-                        meters[int(time.attrib["number"])] = _meter(time)
-                    else:
-                        meters = {0: _meter(time)}
-                continue
-            if event.tag not in ("note", "backup", "forward"):
-                continue
-            staff = int(event.findtext("staff", "1"))
-            voice = event.findtext("voice") or "1"
-            if event.tag == "note":
-                seen.add(staff)
-                grace = event.find("grace") is not None
-                if event.find("chord") is None:
-                    anchor = (voice, grace) if event.find("rest") is None else None
-                elif anchor != (voice, grace):
-                    findings.append(
-                        dict(location, severity="error", rule="orphan_chord", staff=staff, voice=voice)
-                    )
-                if grace:
-                    continue
-            if divisions is None:
-                raise ValueError(f"Missing divisions before measure {measure.get('number')}")
-            raw = event.findtext("duration")
-            try:
-                duration = _positive(raw) / divisions
-            except ValueError as exc:
-                findings.append(
-                    dict(
-                        location,
-                        severity="error",
-                        rule="invalid_duration",
-                        field="duration",
-                        observed=raw[:64] if raw else raw,
-                        staff=staff,
-                        voice=voice,
-                        detail=str(exc),
-                    )
-                )
-                # Subsequent offsets in this bar would be guesses. The next bar resets the cursor.
-                timing_invalid = True
-                break
-            if event.tag == "backup":
-                cursor -= duration
-                if cursor < 0:
-                    findings.append(
-                        dict(
-                            location,
-                            severity="error",
-                            rule="backup_before_start",
-                            observedQuarterLengths=float(cursor),
-                            expectedQuarterLengths=0,
-                        )
-                    )
-                continue
-            # MusicXML serializes parallel voices with a shared cursor. Chord
-            # members reuse the previous onset and never advance that cursor.
-            if event.find("chord") is None:
-                onset = cursor
-                cursor += duration
-            key = (staff, voice)
-            ends[key] = max(ends.get(key, Fraction(0)), onset + duration)
+        try:
+            _check_measure(measure, state, location, findings)
+        except (ValueError, OverflowError, ZeroDivisionError) as exc:
+            # Invalid inherited attributes make subsequent timing in this part unreliable.
+            findings.append(dict(location, severity=ERROR, rule="invalid_musicxml", detail=str(exc)))
+            findings.aborted = True
+            return
 
-        if timing_invalid:
+
+def _check_measure(
+    measure: ET.Element, state: _PartState, location: dict[str, Any], findings: _Findings
+) -> None:
+    cursor = Fraction(0)
+    onset = Fraction(0)
+    anchor = None
+    seen: set[int] = set()
+    ends: dict[tuple[int, str], Fraction] = {}
+    for event in measure:
+        if event.tag in ("backup", "forward"):
+            anchor = None
+        if event.tag == "attributes":
+            state.update(event)
             continue
-        for (staff, voice), end in ends.items():
-            limit = meters.get(staff, meters.get(0))
-            if limit is not None and end > limit and measure.get("non-controlling") != "yes":
+        if event.tag not in ("note", "backup", "forward"):
+            continue
+        staff = _staff_number(event.findtext("staff", "1"), "staff")
+        chord = event.find("chord") is not None
+        voice = event.findtext("voice") or (anchor[0] if chord and anchor else "1")
+        if event.tag == "note":
+            seen.add(staff)
+            grace = event.find("grace") is not None
+            if not chord:
+                anchor = (voice, grace) if event.find("rest") is None else None
+            elif anchor != (voice, grace):
+                findings.append(dict(location, severity=ERROR, rule="orphan_chord", staff=staff, voice=voice))
+            if grace:
+                continue
+        if state.divisions is None:
+            raise ValueError(f"Missing divisions before measure {measure.get('number')}")
+        raw = event.findtext("duration")
+        try:
+            duration = _positive(raw) / state.divisions
+        except ValueError as exc:
+            findings.append(
+                dict(
+                    location,
+                    severity=ERROR,
+                    rule="invalid_duration",
+                    field="duration",
+                    observed=raw[:64] if raw else raw,
+                    staff=staff,
+                    voice=voice,
+                    detail=str(exc),
+                )
+            )
+            # Subsequent offsets in this bar would be guesses. The next bar resets the cursor.
+            return
+        if event.tag == "forward" and (state.staves == 1 or event.find("staff") is not None):
+            # A full-bar forward explicitly assigned to a staff accounts for silence.
+            limit = state.meters.get(staff, state.meters.get(0))
+            if cursor == 0 and duration == limit:
+                seen.add(staff)
+        if event.tag == "backup":
+            cursor -= duration
+            if cursor < 0:
                 findings.append(
                     dict(
                         location,
-                        severity="error",
-                        rule="overfull_measure",
-                        staff=staff,
-                        voice=voice,
-                        expectedQuarterLengths=float(limit),
-                        observedQuarterLengths=float(end),
+                        severity=ERROR,
+                        rule="backup_before_start",
+                        observedQuarterLengths=float(cursor),
+                        expectedQuarterLengths=0,
                     )
                 )
-        # A pickup can be written without an implicit flag, with just one hand.
-        meter = meters.get(0)
-        pickup = index == 1 and meter is not None and ends and max(ends.values()) < meter
-        if measure.get("implicit") != "yes" and not pickup:
-            for staff in range(1, staves + 1):
-                if staff not in seen:
-                    findings.append(
-                        dict(location, severity="review", rule="missing_staff_events", staff=staff)
-                    )
+            continue
+        # MusicXML serializes parallel voices with a shared cursor. Chord
+        # members reuse the previous onset and never advance that cursor.
+        if not chord:
+            onset = cursor
+            cursor += duration
+        key = (staff, voice)
+        ends[key] = max(ends.get(key, Fraction(0)), onset + duration)
+
+    _check_end(measure, state, location, findings, ends, seen)
 
 
-def validate_source(path: Path, out_dir: Path, simplifier: str) -> None:
-    """Write all findings and stop before a missing staff can become a rest."""
-    findings: list[dict[str, Any]] = []
+def _check_end(
+    measure: ET.Element,
+    state: _PartState,
+    location: dict[str, Any],
+    findings: _Findings,
+    ends: dict[tuple[int, str], Fraction],
+    seen: set[int],
+) -> None:
+    if not state.meters:
+        findings.unmetered += 1
+    for (staff, voice), end in ends.items():
+        limit = state.meters.get(staff, state.meters.get(0))
+        if limit is not None and end > limit and measure.get("non-controlling") != "yes":
+            findings.append(
+                dict(
+                    location,
+                    severity=ERROR,
+                    rule="overfull_measure",
+                    staff=staff,
+                    voice=voice,
+                    expectedQuarterLengths=float(limit),
+                    observedQuarterLengths=float(end),
+                )
+            )
+    # A pickup can be written without an implicit flag, with just one hand.
+    meter = state.meters.get(0)
+    pickup = location["measureIndex"] == 1 and meter is not None and bool(ends) and max(ends.values()) < meter
+    if measure.get("implicit") != "yes" and not pickup:
+        for staff in range(1, state.staves + 1):
+            if staff not in seen:
+                findings.append(dict(location, severity=REVIEW, rule="missing_staff_events", staff=staff))
+
+
+def check_source(path: Path) -> dict[str, Any]:
+    """Inspect a score without writing artifacts or deciding whether a command can continue."""
+    findings = _Findings()
     try:
-        root = _read_score(path)
-        parts = root.findall("part")
+        parts = _read_score(path).findall("part")
         _check_alignment(parts, findings)
         for part in parts:
             _check_part(part, findings)
-    except (ET.ParseError, OSError, BadZipFile, LookupError, RuntimeError) as exc:
-        findings.append(dict(severity="error", rule="unreadable_source", detail=str(exc)))
+    except (ET.ParseError, OSError, BadZipFile, LookupError, RuntimeError, zlib.error, EOFError) as exc:
+        findings.aborted = True
+        findings.append(dict(severity=ERROR, rule="unreadable_source", detail=str(exc)))
     except (ValueError, ZeroDivisionError, OverflowError) as exc:
-        findings.append(dict(severity="error", rule="invalid_musicxml", detail=str(exc)))
+        findings.aborted = True
+        findings.append(dict(severity=ERROR, rule="invalid_musicxml", detail=str(exc)))
+    return findings.report(path)
 
-    report = out_dir / run_artifacts.SOURCE_VALIDATION_FILENAME
-    status = (
-        "error" if any(f["severity"] == "error" for f in findings) else "review" if findings else "passed"
-    )
-    data = {"source": str(path), "status": status, "findings": findings}
-    report.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    if findings:
-        first = next(f for f in findings if f["severity"] == status)
-        fields = ("part", "measure", "measureIndex", "staff", "voice", "referenceMeasure")
-        context = [f"{key} {first[key]}" for key in fields if first.get(key) is not None]
-        if "detail" in first:
-            context.append(first["detail"])
-        reason = ", ".join(context)
-        message = f"Check {path} against the original score ({first['rule']}, {reason}). See {report}"
-        summary = run_artifacts.build_run_summary(
-            input_source="musicxml",
-            input_path=str(path),
-            stem=path.stem,
-            simplifier=simplifier,
-            outcome="failed",
-            artifact_roles=["source_validation"],
-            out_dir=out_dir,
-            error=message,
+
+def _diagnostic(data: dict[str, Any], report: Path) -> str:
+    first = next(f for f in data["findings"] if f["severity"] == data["status"])
+    fields = ("part", "measure", "measureIndex", "staff", "voice", "referenceMeasure")
+    context = [f"{key} {first[key]}" for key in fields if first.get(key) is not None]
+    if "detail" in first:
+        context.append(first["detail"])
+    if "observedQuarterLengths" in first:
+        context.append(
+            f"observed {first['observedQuarterLengths']}, expected {first['expectedQuarterLengths']} quarter lengths"
         )
-        run_artifacts.write_run_summary(out_dir, summary)
-        raise ValueError(message)
+    counts = data["counts"]
+    total = data["findingCount"]
+    errors = counts.get(ERROR, 0)
+    return (
+        f"Check {data['source']} against the original score. {total} finding{'s' if total != 1 else ''} "
+        f"({errors} error{'s' if errors != 1 else ''}, {counts.get(REVIEW, 0)} to review). "
+        f"{first['rule']} ({', '.join(context)}). See {report}"
+    )
+
+
+def validate_source(
+    path: Path,
+    out_dir: Path,
+    simplifier: str | None = None,
+    *,
+    stage: str = "simplification",
+    pdf_path: Path | None = None,
+    mode: str | None = None,
+    model: str | None = None,
+) -> None:
+    """Standalone conversion can return a readable score for manual correction."""
+    data = check_source(path)
+    report = out_dir / run_artifacts.SOURCE_VALIDATION_FILENAME
+    report.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    if data["measuresWithoutMeter"]:
+        logger.info("Skipped bar-length checks for %d measures without meter", data["measuresWithoutMeter"])
+    if data["status"] == PASSED:
+        logger.info("Source validation passed. See %s", report)
+        return
+    message = _diagnostic(data, report)
+    if stage == "conversion" and simplifier is None and not data["validationAborted"]:
+        logger.warning("%s", message)
+        return
+    source = pdf_path or path
+    summary = run_artifacts.build_run_summary(
+        input_source="pdf" if pdf_path else "musicxml",
+        input_path=str(source),
+        stem=source.stem,
+        simplifier=simplifier,
+        mode=mode,
+        model=model,
+        outcome="failed",
+        artifact_roles=["source_validation"],
+        out_dir=out_dir,
+        error=message,
+        validation={"status": data["status"], "findings": data["findingCount"], "report": report.name},
+    )
+    summary["stage"] = stage
+    run_artifacts.write_run_summary(out_dir, summary)
+    logger.log(logging.ERROR if data["status"] == ERROR else logging.WARNING, "%s", message)
+    raise SourceValidationError(message)

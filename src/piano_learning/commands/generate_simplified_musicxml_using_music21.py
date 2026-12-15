@@ -161,7 +161,7 @@ def generate_simplified_musicxml_using_music21(musicxml_path: str, out_dir: str 
     fully local, so there are no prompt/model/plan artifacts.
     """
     Path(out_dir).mkdir(parents=True, exist_ok=True)
-    validate_source(Path(musicxml_path), Path(out_dir), "music21")
+    validate_source(Path(musicxml_path), Path(out_dir), "music21", mode="local")
     window = "beat"
     # Log the request characteristics for parity with the OpenAI path (issue #72).
     logger.info("music21 simplification request: mode=local, window=%s", window)
@@ -183,7 +183,6 @@ def generate_simplified_musicxml_using_music21(musicxml_path: str, out_dir: str 
 def _write_failed_run_summary(musicxml_path: str, out_dir: str, window: str, error: Exception) -> None:
     """Record a failed run; never let the bookkeeping mask the original error."""
     try:
-        Path(out_dir).mkdir(parents=True, exist_ok=True)
         summary = run_artifacts.build_run_summary(
             input_source="musicxml",
             input_path=str(musicxml_path),
@@ -217,9 +216,8 @@ def _simplify(musicxml_path: str, out_dir: str, window: Literal["beat", "measure
     # Reduce LH to block chords
     s_reduced = reduce_left_hand_in_score_to_chords(s, window=window)
 
-    # Ensure output dir exists and write simplified MusicXML
+    # Write simplified MusicXML
     basename = Path(musicxml_path).stem
-    Path(out_dir).mkdir(parents=True, exist_ok=True)
     out_path = Path(run_artifacts.artifact_path(out_dir, basename, "simplified_musicxml"))
     # Preserve the source title/composer and drop music21's export placeholders
     # (source-filename title, "Music21" composer) before writing.

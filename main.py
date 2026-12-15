@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Optional
 
 from src.piano_learning.utils import fs_utils
-from src.piano_learning.utils.source_validation import validate_source
+from src.piano_learning.utils.source_validation import SourceValidationError
 
 try:
     import dotenv
@@ -322,6 +322,8 @@ def main():
             if not outputs:
                 logger.error(f"Error generating PDFs from {simplified_musicxml_path}. Logs can be found in {out_dir}.")
                 exit(1)
+        except SourceValidationError:
+            raise SystemExit(1) from None
         except Exception as e:
             # Log the full traceback, not just str(e): bare exceptions like KeyError('2')
             # are meaningless without the stack that produced them.
@@ -362,8 +364,10 @@ def main():
         from src.piano_learning.utils import musicxml_rewriter
         from src.piano_learning.utils import simplification_plan
 
+        from src.piano_learning.utils.source_validation import validate_source
+
         musicxml_path = Path(args.musicxml_path)
-        validate_source(musicxml_path, args.out_dir, "apply_plan")
+        validate_source(musicxml_path, args.out_dir, stage="apply_plan")
         plan_path = Path(args.plan_path)
         plan = json.loads(plan_path.read_text(encoding="utf-8"))
         source_measure_numbers = musicxml_rewriter.get_measure_numbers(musicxml_path)
@@ -397,4 +401,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SourceValidationError:
+        raise SystemExit(1) from None

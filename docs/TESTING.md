@@ -39,10 +39,12 @@ a `music21.stream.Score`:
 
 ### Real OMR fixtures ([`tests/data/`](../tests/data))
 
-The builders above are clean by construction. Raw Audiveris output is not, and `--pdf_path` feeds it
-straight into the simplifier, so `tests/data` holds small trimmed slices of real Audiveris files
+`tests/data` holds small trimmed slices of real Audiveris files
 (each opens with a comment naming its source bars and the pathology). They are listed in
-`fixtures.REAL_OMR_FIXTURES`, and both backends are run over every one with the real validator:
+`fixtures.REAL_OMR_FIXTURES`, and the local export regression runs on all four.
+Source validation blocks `omr_bar_overshoot` and `omr_overfull_bar` at the public command.
+Tests exercise the export layer separately on those inputs. The other two fixtures
+lack a time signature, so bar-length checks cannot determine their meter.
 
 | File | Pathology |
 | --- | --- |
@@ -59,6 +61,9 @@ project's [reusable-fixtures convention](https://github.com/robert-7/piano-sheet
 
 ## What's covered, and why
 
+- **Source validation** (`test_source_validation.py`) covers part alignment, pickups,
+  staff-specific meter, chord voices, compressed input limits, bounded reports
+  and CLI failure paths. PDF tests supply simulated Audiveris results.
 - **Truncated / partial model output** (`test_simplification_plan.py`) -- a model response containing
   a truncation marker (`TRUNCATED`, `[...continued`, a trailing ellipsis) is rejected before it ever
   reaches the rewriter. Regression for issue #81, where a legitimate ellipsis *inside* a JSON string

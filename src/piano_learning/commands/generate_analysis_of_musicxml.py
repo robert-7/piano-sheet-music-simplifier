@@ -1009,7 +1009,7 @@ def generate_analysis_of_musicxml(musicxml_path: str,
     CLI entry point: build the analysis bundle and write it to
     ``<out_dir>/<stem>_analysis.json``.
     """
-    validate_source(Path(musicxml_path), Path(out_dir), "analysis")
+    validate_source(Path(musicxml_path), Path(out_dir), stage="analysis")
     bundle = build_analysis_bundle(musicxml_path)
 
     # Write to JSON file in out_dir with _analysis suffix
