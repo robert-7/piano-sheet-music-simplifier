@@ -1,6 +1,6 @@
 # Testing
 
-The suite is `unittest`, not `pytest` (see [`CLAUDE.md`](../CLAUDE.md) for the run commands). This
+The suite uses `unittest`. See [local checks](../AGENTS.md#local-checks) for setup. This
 page covers what's in [`tests/`](../tests/) and why, so regressions in LH simplification stay
 caught instead of relying on manual inspection.
 
@@ -113,5 +113,5 @@ project's [reusable-fixtures convention](https://github.com/robert-7/piano-sheet
 
 Follow `test_simplification_plan.py`: plain `unittest.TestCase`, one behavior per test, real
 `music21` objects rather than mocks except at the OpenAI API boundary (see
-`test_generate_simplified_ai.py` for that pattern). See the [Test coverage](../CLAUDE.md) note in
-`CLAUDE.md` for when a change needs a new test.
+`test_generate_simplified_ai.py` for that pattern). Follow the
+[score change checklist](../AGENTS.md#score-changes) when adding regression tests.
