@@ -25,6 +25,17 @@ original Audiveris bytes as `<export filename>.raw` before metadata backfill.
 * `review` pauses processing when a staff has no events. Confirm the missing
   notes or write an explicit rest if the staff really is silent.
 
+For two-part scores, `measure_sequence_mismatch` marks the first place where
+the parts disagree. Compare `referenceMeasure` with `measure` at that position
+before editing either part. A numbering difference alone can trigger review.
+For `invalid_duration`, check the reported staff, voice and observed value.
+Timing checks resume at the next measure. An `orphan_chord` needs a preceding
+note in the same voice before any backup or forward movement.
+
+The validator accepts files up to 32 MiB. For MXL, the decompressed score
+also has a 32 MiB limit and the container manifest has a 64 KiB limit.
+Timing values must be positive decimals of at most 32 characters.
+
 Use the one-based `measureIndex` within the part when printed measure numbers
 repeat. Correct a copy of the score and rerun with that MusicXML file. The
 run summary links to the source report even when validation blocks the run.

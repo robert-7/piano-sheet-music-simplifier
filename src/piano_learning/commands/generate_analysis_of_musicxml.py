@@ -61,6 +61,7 @@ from music21 import stream
 from music21 import tempo
 
 from src.piano_learning.utils import score_utils
+from src.piano_learning.utils.source_validation import validate_source
 
 logger = logging.getLogger(__name__)
 
@@ -1008,6 +1009,7 @@ def generate_analysis_of_musicxml(musicxml_path: str,
     CLI entry point: build the analysis bundle and write it to
     ``<out_dir>/<stem>_analysis.json``.
     """
+    validate_source(Path(musicxml_path), Path(out_dir), "analysis")
     bundle = build_analysis_bundle(musicxml_path)
 
     # Write to JSON file in out_dir with _analysis suffix

@@ -94,9 +94,9 @@ class GenerateSimplifiedMusicxmlUsingMusic21Tests(unittest.TestCase):
             )
             out_dir = tmp_path / "out"
 
-            result_path = music21_cmd.generate_simplified_musicxml_using_music21(
-                str(input_path), out_dir=str(out_dir)
-            )
+            with self.assertRaisesRegex(ValueError, "overfull_measure"):
+                music21_cmd.generate_simplified_musicxml_using_music21(str(input_path), str(out_dir))
+            result_path = music21_cmd._simplify(str(input_path), str(out_dir), "beat")
 
             self.assertIsNotNone(result_path)
             self.assertTrue(Path(result_path).exists())
@@ -116,9 +116,10 @@ class GenerateSimplifiedMusicxmlUsingMusic21Tests(unittest.TestCase):
                 "musicxml", fp=str(input_path), makeNotation=False
             )
 
-            result_path = music21_cmd.generate_simplified_musicxml_using_music21(
-                str(input_path), out_dir=str(tmp_path / "out")
-            )
+            out_dir = tmp_path / "out"
+            with self.assertRaisesRegex(ValueError, "overfull_measure"):
+                music21_cmd.generate_simplified_musicxml_using_music21(str(input_path), str(out_dir))
+            result_path = music21_cmd._simplify(str(input_path), str(out_dir), "beat")
 
             output_score = score_utils.load_score(result_path)
             rh_notes = list(output_score.parts[0].flatten().notes)
@@ -304,7 +305,7 @@ class StagedOutputTests(unittest.TestCase):
             self.assertEqual(summary["outcome"], "failed")
             self.assertIn("exactly 2 parts", summary["error"])
             self.assertEqual(summary["simplifier"], "music21")
-            self.assertTrue(all(not a["exists"] for a in summary["artifacts"]))
+            self.assertEqual([a["role"] for a in summary["artifacts"] if a["exists"]], ["source_validation"])
             message = "\n".join(logs.output)
             self.assertIn(str(input_path), message)
             self.assertIn("No output written", message)
@@ -380,15 +381,19 @@ class RealOmrScoreTests(unittest.TestCase):
     def _assert_completes_and_keeps_right_hand(self, name: str):
         source = fixtures.real_omr_path(name)
         with tempfile.TemporaryDirectory() as tmp:
-            result_path = music21_cmd.generate_simplified_musicxml_using_music21(
-                source, out_dir=tmp
-            )
+            if name in ("omr_overfull_bar", "omr_bar_overshoot"):
+                with self.assertRaisesRegex(ValueError, "overfull_measure"):
+                    music21_cmd.generate_simplified_musicxml_using_music21(source, tmp)
+                # Preserve the original regression check on the export layer.
+                result_path = music21_cmd._simplify(source, tmp, "beat")
+            else:
+                result_path = music21_cmd.generate_simplified_musicxml_using_music21(source, tmp)
 
             self.assertIsNotNone(result_path)
             self.assertTrue(Path(result_path).exists())
             self.assertEqual(self._rh_pitches(result_path), self._rh_pitches(source))
 
-    def test_every_real_omr_fixture_completes_and_keeps_the_right_hand(self):
+    def test_export_keeps_the_right_hand_on_every_real_omr_fixture(self):
         # Each file pins one way raw Audiveris output breaks music21's own re-notation (see the
         # provenance comment inside it and ``fixtures.REAL_OMR_FIXTURES``).
         for name, pathology in fixtures.REAL_OMR_FIXTURES.items():

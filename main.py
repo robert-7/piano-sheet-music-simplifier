@@ -279,9 +279,6 @@ def main():
     )
     logger.info("Logging initialized at level: %s", logging.getLevelName(log_level))
 
-    if args.command in ("generate_simplified_musicxml", "generate_analysis_of_musicxml", "apply_simplification_plan"):
-        validate_source(Path(args.musicxml_path), args.out_dir, resolve_simplifier(args))
-
     if args.command == "generate_simplified_pdf":
         out_dir = args.out_dir
         try:
@@ -302,7 +299,6 @@ def main():
             else:
                 logger.info("Skipping PDF to MusicXML conversion...")
                 musicxml_path = args.musicxml_path
-                validate_source(musicxml_path, out_dir, resolve_simplifier(args))
 
             simplifier = resolve_simplifier(args)
             simplified_musicxml_path = run_simplification_backend(
@@ -367,6 +363,7 @@ def main():
         from src.piano_learning.utils import simplification_plan
 
         musicxml_path = Path(args.musicxml_path)
+        validate_source(musicxml_path, args.out_dir, "apply_plan")
         plan_path = Path(args.plan_path)
         plan = json.loads(plan_path.read_text(encoding="utf-8"))
         source_measure_numbers = musicxml_rewriter.get_measure_numbers(musicxml_path)

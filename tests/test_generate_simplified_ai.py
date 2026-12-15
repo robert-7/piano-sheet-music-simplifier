@@ -35,6 +35,10 @@ class GenerateSimplifiedAiObservabilityTests(unittest.TestCase):
     def test_validation_failure_still_persists_output_and_summary(self):
         with tempfile.TemporaryDirectory() as tmp:
             out_dir = Path(tmp)
+            source = out_dir / "Song.musicxml"
+            source.write_text('<score-partwise><part id="P1"><measure number="1"><attributes>'
+                              '<divisions>1</divisions></attributes><note><rest/><duration>4</duration>'
+                              '</note></measure></part></score-partwise>')
             with (
                 mock.patch.object(gen_ai.generate_analysis_of_musicxml, "build_analysis_bundle", return_value={}),
                 mock.patch.object(gen_ai.musicxml_rewriter, "get_measure_grid", return_value=[{"number": 1}]),
@@ -46,7 +50,7 @@ class GenerateSimplifiedAiObservabilityTests(unittest.TestCase):
                 ),
             ):
                 with self.assertRaises(ValueError):
-                    gen_ai.generate_simplified_musicxml("Song.musicxml", out_dir)
+                    gen_ai.generate_simplified_musicxml(str(source), out_dir)
 
             # Raw output + reasoning were written despite the validation failure.
             self.assertEqual(
