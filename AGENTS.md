@@ -1,0 +1,49 @@
+# Piano sheet music simplifier
+
+Help an intermediate pianist play a difficult piece. Judge left-hand changes by
+playability and musical fidelity. Keep source files intact.
+
+## Local checks
+
+From the repository root, use Git, Python 3.11 through 3.14 and system Ruby with
+RubyGems (on Ubuntu install ruby-full and build-essential). Run these commands
+in a fresh checkout. The first hook run downloads its dependencies.
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt pre-commit
+.venv/bin/python -m unittest discover -s tests -p test_simplification_plan.py
+.venv/bin/python scripts/check_pr.py
+```
+
+Before opening a PR, fetch the latest base with `git fetch origin main` and run
+the last command. It checks current file contents against the merge base with
+`origin/main`, including committed, staged, unstaged and new non-ignored files.
+Pass another ref as a positional argument for a different target. Review any
+hook fixes and rerun. Use `.venv/bin/pre-commit run --all-files` for repository-wide
+changes such as hook updates and to reproduce the main branch check.
+
+Python changes trigger the unit suite. Run it directly with
+`.venv/bin/python -m unittest discover -s tests -v`. Unit tests and local checks
+require no API key. PDF recognition needs Audiveris and rendering needs MuseScore
+or LilyPond. See [setup](docs/SETUP.md) for end-to-end dependencies. Report the
+checks you ran, any skips and their reasons.
+
+## Score changes
+
+* Preserve right-hand pitches and timing, meter, repeats and measure boundaries
+  when simplifying the left hand. Honor measures marked `preserve`.
+* The AI returns a JSON plan. Validate it before local code writes MusicXML.
+  For schema changes follow the [plan checklist](.claude/skills/changing-the-plan-schema/SKILL.md).
+* Cover behavior changes with unittest regressions. For imports and exports,
+  exercise the public command with a small synthetic score and inspect the
+  resulting MusicXML or diagnostics. Reuse builders in `tests/fixtures.py`.
+  Keep private scores and credentials out of fixtures. See [testing](docs/TESTING.md).
+
+## Where to look
+
+* Start with [architecture](docs/ARCHITECTURE.md) for pipeline changes.
+  Keep the Mermaid diagram current and the CLI dispatcher in `main.py` thin.
+* Register artifacts in `ARTIFACT_SPECS` in `run_artifacts.py`. Preserve filenames
+  consumed by `compare_runs` and `run_e2e.sh`. See [debugging](docs/DEBUGGING.md).
+* Follow [documentation conventions](docs/DOCUMENTING.md) for comments and docstrings.
