@@ -2,8 +2,16 @@
 
 ## Local MusicXML workflow
 
-Use Python 3.11 through 3.14. On Ubuntu, install `python3-venv` if Python
-cannot create the environment. From the repository root, run the following.
+Use Python 3.11 through 3.14. For an Ubuntu system whose default Python is in
+that range, install Python and virtual environment support.
+
+```shell
+sudo apt update
+sudo apt install -y python3 python3-venv
+```
+
+If you use a separately installed Python version, create the virtual environment
+with that interpreter. From the repository root, run the following.
 
 ```shell
 python3 -m venv .venv
@@ -11,9 +19,22 @@ source .venv/bin/activate
 python -m pip install -r requirements.txt
 ```
 
-This is enough for the default MusicXML-to-MusicXML workflow. For development
-checks, follow [local checks](../AGENTS.md#local-checks) for Ruby and pre-commit.
-To install the optional Git hook, run `.venv/bin/pre-commit install`.
+This is enough for the default MusicXML-to-MusicXML workflow when pip can
+install compatible wheels. If pip builds a dependency from source and reports
+missing headers or a compiler, install the build tools and the development
+packages named in the error. Common Ubuntu packages include `build-essential`,
+`python3-dev` (matching the Python version), `libffi-dev`, and `libssl-dev`.
+
+For development checks on Ubuntu, also install Git, Ruby and build tools for
+the hooks.
+
+```shell
+sudo apt install -y git ruby-full build-essential
+```
+
+Install pre-commit in the virtual environment using
+[local checks](../AGENTS.md#local-checks). To install the optional Git hook,
+run `.venv/bin/pre-commit install`.
 
 ## PDF workflow
 
@@ -22,9 +43,17 @@ and Java for recognition, with Poppler utilities and Tesseract language data,
 and includes MuseScore and LilyPond for rendering. The Docker configuration is
 the reference for the tool versions and packages.
 
-For local PDF input, install Audiveris, the Java version required by your
-Audiveris release, and `poppler-utils`. Ensure `audiveris` resolves on `PATH`.
-Check with `audiveris -version` and `pdfinfo -v`.
+For local PDF input on Ubuntu, install Poppler and the Java runtime required
+by your Audiveris release. The Dockerfile uses `openjdk-21-jre-headless` for
+its pinned Audiveris version.
+
+```shell
+sudo apt install -y poppler-utils
+```
+
+Install Audiveris from the [release for your platform](https://github.com/Audiveris/audiveris/releases)
+and ensure `audiveris` resolves on `PATH`. Check with `java -version`,
+`audiveris -version`, and `pdfinfo -v`.
 
 For local PDF output, install MuseScore (the default) or LilyPond.
 
