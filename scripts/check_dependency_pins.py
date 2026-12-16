@@ -134,6 +134,12 @@ def parse_hook_dependencies(text: str, hook_id: str, path: str) -> dict[str, Pin
                 f"{path}:{index + 1}: empty list item in hook '{hook_id}' additional_dependencies."
             )
         item = _LIST_ITEM.match(raw)
+        if not item and depth > key_indent:
+            # YAML folds this line into the previous item, e.g. an appended environment marker.
+            raise PinFormatError(
+                f"{path}:{index + 1}: unexpected continuation line in hook '{hook_id}' "
+                "additional_dependencies. Write each dependency on one line."
+            )
         if not item or depth < key_indent:
             break
         if item_indent is None:

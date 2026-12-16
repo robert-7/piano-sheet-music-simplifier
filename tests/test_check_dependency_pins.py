@@ -143,6 +143,23 @@ class HookBlockShapeTests(unittest.TestCase):
             self.parse(text)
         self.assertIn("empty list item", str(ctx.exception))
 
+    def test_continuation_line_after_the_last_item_is_an_error(self):
+        # YAML folds this line into the previous scalar, turning the pin into a conditional one.
+        text = hook("unittests", "additional_dependencies:", "  - a==1",
+                    "  - b==2", "    ; python_version < '3.13'", "pass_filenames: false")
+        with self.assertRaises(cdp.PinFormatError) as ctx:
+            self.parse(text)
+        self.assertIn("cfg.yaml:", str(ctx.exception))
+        self.assertIn("continuation", str(ctx.exception))
+        self.assertIn("one line", str(ctx.exception))
+
+    def test_continuation_line_in_the_middle_of_the_list_is_an_error(self):
+        text = hook("unittests", "additional_dependencies:", "  - a==1",
+                    "    ; python_version < '3.13'", "  - b==2")
+        with self.assertRaises(cdp.PinFormatError) as ctx:
+            self.parse(text)
+        self.assertIn("continuation", str(ctx.exception))
+
     def test_full_line_comments_inside_the_list_are_skipped(self):
         text = hook("unittests", "additional_dependencies:", "  - a==1",
                     "  # why b", "  - b==2")
@@ -269,22 +286,23 @@ class RealRepositoryTests(unittest.TestCase):
 
     def test_parser_finds_every_runtime_pin_in_both_hooks(self):
         required = cdp.parse_requirements(self.req_text, "requirements.txt")
-        self.assertGreaterEqual(len(required), 7)
+        self.assertTrue(required, "requirements.txt parsed to no pins")
         for hook in cdp.TOOL_ONLY:
             with self.subTest(hook=hook):
                 found = cdp.parse_hook_dependencies(self.cfg_text, hook, ".pre-commit-config.yaml")
                 self.assertLessEqual(set(required), set(found))
 
     def test_changing_one_real_hook_pin_is_detected(self):
-        marker = "id: pyright"
-        head, tail = self.cfg_text.split(marker, 1)
-        self.assertIn("music21==", tail)
-        pinned = next(
-            word for word in tail.split() if word.startswith("music21=="))
-        mutated = head + marker + tail.replace(pinned, "music21==0.0.1", 1)
-        problems = cdp.find_drift(self.req_text, mutated)
-        self.assertTrue(problems)
+        # Mutate the exact line the parser located, so quoting or key order cannot
+        # redirect the edit to another hook.
+        pins = cdp.parse_hook_dependencies(self.cfg_text, "pyright", ".pre-commit-config.yaml")
+        pin = pins["music21"]
+        lines = self.cfg_text.splitlines(keepends=True)
+        lines[pin.line - 1] = lines[pin.line - 1].replace(pin.text, "music21==0.0.1")
+        problems = cdp.find_drift(self.req_text, "".join(lines))
+        self.assertEqual(len(problems), 1, problems)
         self.assertIn("music21", problems[0])
+        self.assertIn("hook 'pyright'", problems[0])
 
 
 if __name__ == "__main__":

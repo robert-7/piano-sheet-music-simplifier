@@ -81,7 +81,21 @@ What CI runs for a PR that changes `requirements.txt`:
 | `pre-commit` workflow | `dependency-pins` (copies agree) and `unittests` (the hook environment resolves and passes), on each Python version |
 | `coverage` | The suite under coverage on 3.13 |
 
-PRs that touch neither dependency file skip the `dependencies` workflow.
+The `dependencies` workflow runs when `requirements.txt` or its own workflow file
+changes. A PR that changes only `.pre-commit-config.yaml` still gets
+`dependency-pins` and `unittests` from the `pre-commit` workflow, but no clean
+install matrix or type check.
+
+To reproduce the workflow locally, in a fresh virtual environment per Python version:
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m pip check
+.venv/bin/python -m unittest discover -s tests -v
+.venv/bin/python scripts/check_dependency_pins.py
+```
+
 `pyright` is the only tool-only entry allowed in a hook list. A new tool-only
 dependency needs an entry in `TOOL_ONLY` in `scripts/check_dependency_pins.py`.
 Only `NAME==VERSION` pins are supported. Another form fails the check and asks
