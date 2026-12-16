@@ -1,0 +1,95 @@
+"""Exercise the public offline pipeline in the image built by smoke_pdf.sh."""
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+from music21 import stream
+from pypdf import PdfReader
+
+from src.piano_learning.utils import run_artifacts
+from src.piano_learning.utils import score_utils
+from src.piano_learning.utils.score_utils import SoundingEvent
+
+
+def read_hands(path: Path) -> tuple[list[SoundingEvent], list[SoundingEvent]]:
+    """Reparse each stage from disk, including the file sent to MuseScore."""
+    rh, lh = score_utils.split_hands(score_utils.load_score(str(path)))
+    for part in (rh, lh):
+        numbers = [m.number for m in part.getElementsByClass(stream.Measure)]
+        if numbers != [1, 2, 3, 4]:
+            raise ValueError(f"{path}: expected bars 1-4 in order, got {numbers} in {part.id}")
+    return score_utils.sounding_events(rh), score_utils.sounding_events(lh)
+
+
+def check_recognition(source: Path) -> tuple[list[SoundingEvent], list[SoundingEvent]]:
+    melody, bass = read_hands(source)
+    if len(melody) != 16:
+        raise ValueError(f"{source}: expected 16 RH notes, got {len(melody)}")
+
+    # The last bar switches from F-A to G-B halfway through.
+    gb, fa = (55, 59), (53, 57)
+    pairs = [gb] * 4 + [fa] * 4 + [gb] * 4 + [fa] * 2 + [gb] * 2
+    eighths = [
+        SoundingEvent(i // 4 + 1, i % 4 + j * 0.5, 0.5, pitch)
+        for i, pair in enumerate(pairs)
+        for j, pitch in enumerate(pair)
+    ]
+    if bass != eighths:
+        raise ValueError(f"{source}: expected 32 alternating LH eighths, got {bass}")
+    chords = [
+        SoundingEvent(i // 4 + 1, i % 4, 1, pitch)
+        for i, pair in enumerate(pairs)
+        for pitch in pair
+    ]
+    return melody, chords
+
+
+def check_arrangement(path: Path, melody: list[SoundingEvent], expected_chords: list[SoundingEvent]) -> None:
+    rh, lh = read_hands(path)
+    if rh != melody:
+        raise ValueError(f"{path}: RH pitches or timing changed: {rh}")
+    if lh != expected_chords:
+        raise ValueError(f"{path}: expected 16 LH quarter chords, got {lh}")
+
+
+def verify(out: Path) -> None:
+    print("Checking recognition and simplification diagnostics...")
+    summary = json.loads((out / run_artifacts.RUN_SUMMARY_FILENAME).read_text())
+    if (summary["outcome"], summary["simplifier"], summary["mode"]) != ("success", "music21", "local"):
+        raise ValueError(f"Expected successful local music21 run: {summary}")
+    source = Path(summary["input"]["path"])
+    if not source.is_relative_to(out) or not run_artifacts.raw_export_path(source).is_file():
+        raise ValueError(f"Missing Audiveris export or raw backup in {out}: {source}")
+    validation = json.loads((out / run_artifacts.SOURCE_VALIDATION_FILENAME).read_text())
+    report = json.loads(run_artifacts.artifact_path(out, source.stem, "simplification_report").read_text())
+    if validation["status"] != "passed" or report["measuresChanged"] != 4:
+        raise ValueError(f"Expected clean source and four changed bars: {validation}, {report}")
+
+    print("Checking MusicXML...")
+    simplified = run_artifacts.artifact_path(out, source.stem, "simplified_musicxml")
+    melody, chords = check_recognition(source)
+    check_arrangement(simplified, melody, chords)
+
+    print("Checking MuseScore input and PDF...")
+    pdf = out / f"{simplified.stem}.MuseScore.pdf"
+    # music21 re-exports the score beside the PDF before invoking MuseScore.
+    check_arrangement(pdf.with_suffix(".musicxml"), melody, chords)
+    if not PdfReader(pdf, strict=True).pages:
+        raise ValueError(f"No pages in {pdf}")
+
+
+def run(out: Path) -> None:
+    print("Engraving synthetic input with LilyPond...", flush=True)
+    subprocess.run(["lilypond", "-o", str(out / "exercise"), "tests/data/pdf_smoke.ly"], check=True)
+    print("Running generate_simplified_pdf (Audiveris, music21, MuseScore)...", flush=True)
+    subprocess.run([
+        sys.executable, "main.py", "--out-dir", str(out), "generate_simplified_pdf",
+        "--pdf_path", str(out / "exercise.pdf"), "--simplifier", "music21",
+    ], check=True)
+    verify(out)
+    print("PDF smoke passed")
+
+
+if __name__ == "__main__":
+    run(Path(sys.argv[1]).resolve())

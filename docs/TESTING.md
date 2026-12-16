@@ -40,7 +40,7 @@ changes. Record the commands, results and skipped checks in the [PR template](..
 | Left-hand reduction or export | Reducer, rewriter, score utilities, reports | `test_generate_simplified_musicxml_using_music21`, `test_musicxml_roundtrip`, `test_pickup_handling`, `test_repeat_preservation` |
 | Plan schema or prompts | [Schema checklist](../.claude/skills/changing-the-plan-schema/SKILL.md), compact analysis, templates | `test_simplification_plan`, `test_generate_simplified_ai`, `test_musicxml_rewriter`. Inspect manual prompts and apply a saved plan |
 | Run artifacts or reports | `ARTIFACT_SPECS`, `run_summary.json` readers, `compare_runs`, `run_e2e.sh`, [artifact map](DEBUGGING.md) | `test_run_artifacts`, `test_simplification_report`, `test_compare_runs`. Open a prior run and a fresh run |
-| External tools or rendering | Dockerfile, Compose build arguments, [setup](SETUP.md), renderer command | Rebuild the image, run the affected stage, inspect the resulting PDF and check failure reporting |
+| External tools or rendering | Dockerfile, Compose build arguments, [setup](SETUP.md), renderer command | Run the [PDF smoke test](#end-to-end-checks), inspect the resulting PDF and check failure reporting |
 | Docker build context or image contents | `.dockerignore`, Dockerfile `COPY` sources, the Compose `environment` list, [image contents](SETUP.md#what-the-docker-image-contains) | `test_docker_packaging`, then `scripts/check_docker_context.sh`. A tracked file the image needs must be allowlisted, and no private file may reach the context |
 
 ### Bug fixes
@@ -121,11 +121,31 @@ covers the clean install on all four.
 
 ### End-to-end checks
 
-`run_e2e.sh` expects a local `user/input/Kakariko_Village.pdf` and external PDF
-tools. Its `--test-simplify` flag checks for the simplified file, but the render
-step uses the original export. To verify the arrangement, pass the generated
-`*_simplified.musicxml` directly to `convert_musicxml_to_pdf` and inspect that
-PDF. For offline tests, use the synthetic scores below.
+Run the release smoke test from the repository root with Docker running.
+The build needs network access and support for Linux amd64 containers.
+No local score, Python installation, Compose configuration or API key is needed.
+
+```bash
+scripts/smoke_pdf.sh
+```
+
+The script builds the checkout and runs that image with networking disabled.
+LilyPond engraves the original four-bar [exercise](../tests/data/pdf_smoke.ly)
+as a PDF. The public `generate_simplified_pdf` command runs Audiveris, local
+music21 simplification and the default MuseScore renderer. The check reparses
+both the simplified score and the MusicXML music21 passes to MuseScore.
+Expect four bars in order, 16 unchanged right-hand notes and 32 left-hand
+eighth notes reduced to 16 two-note quarter chords, plus a readable PDF.
+
+Each run prints a fresh `user/output/pdf-smoke.*` directory. On failure, start
+with `smoke.log`, then check `audiveris.log` and `piano_learning.log`.
+A successful `run_summary.json` covers simplification only. Rendering can still
+fail. The separate PDF smoke workflow saves the synthetic directory for seven
+days on failure. Build errors appear in the job log.
+
+`run_e2e.sh` remains a local check for `user/input/Kakariko_Village.pdf`.
+Even with `--test-simplify`, it renders the original export. Use
+`scripts/smoke_pdf.sh` to verify the simplified PDF.
 
 ## Shared fixtures ([`tests/fixtures.py`](../tests/fixtures.py))
 

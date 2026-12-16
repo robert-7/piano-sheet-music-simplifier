@@ -1,0 +1,57 @@
+---
+name: PDF smoke
+
+# yamllint disable-line rule:truthy
+on:
+  pull_request:
+    paths:
+      - .github/workflows/pdf-smoke.yml
+      - .dockerignore
+      - Dockerfile
+      - docker-compose.yml
+      - requirements.txt
+      - main.py
+      - 'src/**'
+      - 'scripts/smoke_pdf.*'
+      - tests/data/pdf_smoke.ly
+      - tests/test_smoke_pdf.py
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/pdf-smoke.yml
+      - .dockerignore
+      - Dockerfile
+      - docker-compose.yml
+      - requirements.txt
+      - main.py
+      - 'src/**'
+      - 'scripts/smoke_pdf.*'
+      - tests/data/pdf_smoke.ly
+      - tests/test_smoke_pdf.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pdf-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and run the offline PDF pipeline
+        id: smoke
+        run: scripts/smoke_pdf.sh
+      - name: Preserve synthetic run diagnostics
+        if: failure() && steps.smoke.outputs.directory != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdf-smoke
+          path: ${{ steps.smoke.outputs.directory }}
+          retention-days: 7

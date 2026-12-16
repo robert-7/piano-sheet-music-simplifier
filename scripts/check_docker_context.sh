@@ -101,7 +101,7 @@ for dir in src/piano_learning src/piano_learning/resources tests tests/data scri
         credentials.json server.pem server.key id_rsa notes.txt private.json \
         private.pdf private.PDF private.xml private.XML private.musicxml \
         private.MUSICXML private.mxl private.omr private.mscz private.mscx \
-        private.mid private.midi; do
+        private.mid private.midi private.ly; do
         leaks+=("$dir/$name")
     done
 done
