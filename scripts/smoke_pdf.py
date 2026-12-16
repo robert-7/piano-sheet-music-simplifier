@@ -81,7 +81,10 @@ def verify(out: Path) -> None:
 
 def run(out: Path) -> None:
     print("Engraving synthetic input with LilyPond...", flush=True)
-    subprocess.run(["lilypond", "-o", str(out / "exercise"), "tests/data/pdf_smoke.ly"], check=True)
+    # LilyPond changes into the output directory before parsing its input.
+    # Feed the score directly so lookup never depends on its search path.
+    with Path("tests/data/pdf_smoke.ly").open("rb") as fixture:
+        subprocess.run(["lilypond", "-o", str(out / "exercise"), "-"], stdin=fixture, check=True)
     print("Running generate_simplified_pdf (Audiveris, music21, MuseScore)...", flush=True)
     subprocess.run([
         sys.executable, "main.py", "--out-dir", str(out), "generate_simplified_pdf",
