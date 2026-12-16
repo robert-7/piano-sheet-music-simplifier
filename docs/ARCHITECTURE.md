@@ -66,6 +66,15 @@ flowchart LR
     D  -. optional .-> Z
 ```
 
+## Container image
+
+The Docker image bundles the external tools above with the application code. Its
+build context is an allowlist ([`.dockerignore`](../.dockerignore)), so local
+`.env` files and scores never enter an image layer. Compose supplies `.env` and
+the `./user` workspace at run time. Read
+[what the image contains](SETUP.md#what-the-docker-image-contains) before you
+change the Dockerfile's copy scope or add a top-level path the image needs.
+
 ## Source validation
 
 The conversion command saves the original export before metadata backfill.

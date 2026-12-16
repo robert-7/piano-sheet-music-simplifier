@@ -1,36 +1,34 @@
 # Allowlist: the build context contains only what the image needs. Anything not
-# listed here (local .env files, scores and recognition projects under user/ or
-# elsewhere, run artifacts, editor state) stays out of the image by default, so
-# a new private file type never needs a new rule.
+# named below (local .env files, credentials, scores and recognition projects,
+# run artifacts, editor state) stays out of the image by default, including
+# inside src/, tests/ and scripts/. Allowed files are matched by name and
+# extension, so a private file dropped into one of those directories is not
+# copied. Matching is case-sensitive.
+#
+# A new file the image needs must be added here. scripts/check_docker_context.sh
+# fails when a tracked file is missing from the context, and
+# tests/test_docker_packaging.py fails when a new top-level path has no decision.
 # Inputs and outputs reach the container through the runtime mount of ./user
 # (see docker-compose.yml), not through the image.
 *
 
+# Entry point, dependency pins and the environment template.
 !main.py
 !requirements.txt
 !run_e2e.sh
 !.env.template
-!src/
-!tests/
-!scripts/
 
-# Local state that can sit inside an allowed directory.
-**/__pycache__
-**/*.py[cod]
-**/.env
-**/.env.*
-!.env.template
-**/*.log
+# Application code and the prompt templates and sample data it loads.
+!src/**/*.py
+!src/piano_learning/resources/*.j2
+!src/piano_learning/resources/sample_analysis.json
 
-# Score and recognition-project formats are private by default, even inside an
-# allowed directory. Tracked test fixtures are re-included last.
-**/*.pdf
-**/*.xml
-**/*.musicxml
-**/*.mxl
-**/*.omr
-**/*.mscz
-**/*.mscx
-**/*.mid
-**/*.midi
-!tests/data/*.musicxml
+# Tests, with the four tracked fixtures named so that a score dropped into
+# tests/data never matches, and the helper scripts.
+!tests/**/*.py
+!tests/data/omr_bar_overshoot.musicxml
+!tests/data/omr_overfull_bar.musicxml
+!tests/data/omr_overshooting_last_bar.musicxml
+!tests/data/omr_voice_overshoot.musicxml
+!scripts/*.py
+!scripts/*.sh

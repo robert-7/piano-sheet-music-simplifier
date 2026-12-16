@@ -77,52 +77,85 @@ docker compose run --rm piano-learning python3 main.py convert_musicxml_to_pdf u
 ### What the Docker image contains
 
 The image holds the application code and its tools, not your scores or
-credentials. [`.dockerignore`](../.dockerignore) is an allowlist: only `main.py`,
-`requirements.txt`, `run_e2e.sh`, `.env.template`, `src/`, `tests/` and `scripts/`
-enter the build context, and score and recognition-project formats (PDF, XML,
-MusicXML, MXL, OMR, MSCZ, MIDI) are excluded even inside those directories,
-except the tracked fixtures in `tests/data/`. Local `.env` files, `user/` and
-run artifacts never reach the image. A new file type needs no new rule, but a
-new top-level directory the image needs must be added to the allowlist.
+credentials. [`.dockerignore`](../.dockerignore) is an allowlist by name and
+extension. The build context contains only `main.py`, `requirements.txt`,
+`run_e2e.sh`, `.env.template`, the Python modules, prompt templates and sample
+data under `src/`, the Python tests and four named MusicXML fixtures under
+`tests/`, and the scripts in `scripts/`. Everything else stays out, even inside
+those directories: local `.env` files, credentials, scores and recognition
+projects in any format or letter case, `user/` and run artifacts.
+
+A new file the image needs must be added to `.dockerignore`. That includes a new
+top-level path, a new kind of resource under `src/`, and a new fixture under
+`tests/data/`. The check below fails when a tracked file is missing from the
+build context.
 
 Configuration and data reach the container at run time:
 
 * `./user` is mounted at `/app/user`. Put inputs in `user/input/` and read
   outputs from `user/output/`, or pass `--out-dir /app/user/output/<name>`. The
   container runs as your user, so outputs are not owned by root.
-* `OPENAI_API_KEY` is passed from your shell or the project's `.env` when
-  `docker compose` substitutes variables. It is an environment variable of the
-  running container, not part of the image. Only `--simplifier openai` needs it.
+* `.env` is not part of the image. Docker Compose reads it when the container
+  starts (`env_file`, optional, Compose 2.24 or later), so `OPENAI_API_KEY`,
+  `OPENAI_MODEL`, `OPENAI_AGENT_MODEL` and `LOG_LEVEL` set there reach the app.
+  `OPENAI_API_KEY` can also come from your shell. Only `--simplifier openai`
+  needs it.
 * Application code is baked into the image. After editing source, rebuild with
   `docker compose build` (see the host `.venv` instructions above for fast
   edit-and-test cycles).
 
-Check the build context any time you change `.dockerignore`, without printing
-any file contents:
+Check the build context any time you change `.dockerignore`, the Dockerfile's
+copy scope, or the files under `src/`, `tests/` and `scripts/`. It needs git,
+rsync and a running Docker daemon, and prints no file contents:
 
 ```shell
 scripts/check_docker_context.sh
 ```
 
-It copies the tracked files to a temporary directory, adds synthetic sentinel
-files (including ones the older extension-based rules missed), and prints
-`PASS` or `FAIL` per path.
+It copies your working files to a temporary directory, adds about 140 synthetic
+private files (local `.env` files, credentials, and score formats at the root,
+under `user/`, and inside `src/`, `tests/` and `scripts/`), and builds a
+throwaway stage that copies the context the way `COPY . .` does. The context
+must equal the tracked files the image needs. It reports a private file that got
+in, an unexpected file such as an untracked score, and a tracked file the
+allowlist wrongly drops, then prints `RESULT: PASS` or `RESULT: FAIL`. Exit status
+`0` is a pass, `1` a finding, `2` a missing tool and `3` a check that could not
+run (Docker daemon down or the build failed).
+[`tests/test_docker_packaging.py`](../tests/test_docker_packaging.py) covers the
+structure of the allowlist without Docker and runs with the unit suite.
 
 ### Images built before the allowlist
 
 Excluding files changes only future builds. An image built earlier with
 `COPY . .` and the previous rules may still contain local `.env` files or
-private scores in its layers. To check an existing image without printing
-contents, list names only:
+private scores in its layers. Check an existing image without printing contents.
+The command lists the names of credential, score and project files anywhere in
+the image, and prints nothing when the image is clean:
 
 ```shell
-docker run --rm --entrypoint sh piano-learning:latest -c 'ls -A /app /app/user 2>/dev/null'
+docker run --rm --entrypoint find piano-learning:latest /app -type f \
+  \( -iname '.env*' -o -iname '*.pdf' -o -iname '*.xml' -o -iname '*.musicxml' \
+  -o -iname '*.mxl' -o -iname '*.omr' -o -iname '*.mscz' -o -iname '*.mscx' \
+  -o -iname '*.mid' -o -iname '*.midi' -o -iname '*.pem' -o -iname '*.key' \
+  -o -path '/app/user/*' \) ! -name '.env.template' ! -name '.gitkeep'
 ```
 
-If it lists `.env`, `user/` contents or score files, do not push or share that
-image. Rebuild with `docker compose build --no-cache`, remove the old image with
-`docker image rm <image-id>`, and rotate any API key that was present in the
-image if it was ever shared.
+An image built from the allowlist lists only the four fixtures under
+`/app/tests/data/`. Any other path is a leak, and an error from Docker (such as a
+missing image) means the check did not run. If the image leaks:
+
+1. Do not push, share or export it. Note its ID with `docker images piano-learning`.
+1. Run `docker compose down`. The `piano-learning` container references the old
+   image, and removal fails while it exists.
+1. Rebuild with `docker compose build --no-cache`. This re-tags
+   `piano-learning:latest`, so the old image becomes untagged and keeps its ID.
+1. Run the command above on the new image and confirm it lists only the fixtures.
+1. Remove the old image with `docker image rm <old-image-id>`, then clear the
+   cached layers that still hold the files with `docker builder prune`.
+1. Delete any copy that left your machine: a registry tag, a `docker save`
+   tarball, or a pull on another host. If an image with a real `.env` was ever
+   pushed, exported or shared, rotate the API key. Deleting the image does not
+   recall copies.
 
 ## Optional OpenAI setup
 

@@ -10,6 +10,15 @@ from scripts import check_pr
 
 
 class CheckPrTests(unittest.TestCase):
+    def setUp(self):
+        # Hooks run by `git commit` export GIT_INDEX_FILE (an absolute path in a
+        # linked worktree) and related variables. The temporary repository must
+        # not inherit them, or its git commands rewrite the real index.
+        clean_env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        patcher = patch.dict(os.environ, clean_env, clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_passes_current_changed_paths_to_hooks(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

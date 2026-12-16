@@ -16,7 +16,8 @@ caught instead of relying on manual inspection.
 # Check files changed for the PR
 .venv/bin/python scripts/check_pr.py
 
-# After editing .dockerignore or the Dockerfile copy scope (needs Docker)
+# After editing .dockerignore, the Dockerfile copy scope or files under src/,
+# tests/ and scripts/ (needs git, rsync and a running Docker daemon)
 scripts/check_docker_context.sh
 
 # Everything pre-commit enforces (lint + pyright + tests)
@@ -37,6 +38,7 @@ changes. Record the commands, results and skipped checks in the [PR template](..
 | Plan schema or prompts | [Schema checklist](../.claude/skills/changing-the-plan-schema/SKILL.md), compact analysis, templates | `test_simplification_plan`, `test_generate_simplified_ai`, `test_musicxml_rewriter`. Inspect manual prompts and apply a saved plan |
 | Run artifacts or reports | `ARTIFACT_SPECS`, `run_summary.json` readers, `compare_runs`, `run_e2e.sh`, [artifact map](DEBUGGING.md) | `test_run_artifacts`, `test_simplification_report`, `test_compare_runs`. Open a prior run and a fresh run |
 | External tools or rendering | Dockerfile, Compose build arguments, [setup](SETUP.md), renderer command | Rebuild the image, run the affected stage, inspect the resulting PDF and check failure reporting |
+| Docker build context or image contents | `.dockerignore`, Dockerfile `COPY` sources, Compose `env_file`, [image contents](SETUP.md#what-the-docker-image-contains) | `test_docker_packaging`, then `scripts/check_docker_context.sh`. A tracked file the image needs must be allowlisted, and no private file may reach the context |
 
 ### Bug fixes
 
