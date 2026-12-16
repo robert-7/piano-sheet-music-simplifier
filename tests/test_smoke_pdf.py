@@ -27,7 +27,9 @@ LEFT_HAND_PAIRS = [GB] * 4 + [FA] * 4 + [GB] * 4 + [FA] * 2 + [GB] * 2
 
 # Stands in for Docker. FAKE_DOCKER picks the outcome; every call is logged to DOCKER_CALLS.
 FAKE_DOCKER = """#!/usr/bin/env bash
-echo "$*" >> "$DOCKER_CALLS"
+# One call per line, arguments separated by the unit separator, so spaces in them survive.
+printf '%s\x1f' "$@" >> "$DOCKER_CALLS"
+echo >> "$DOCKER_CALLS"
 if [[ "$1" == build ]]; then
     if [[ "$FAKE_DOCKER" == build_fails ]]; then
         echo "build broke" >&2
@@ -80,12 +82,12 @@ def write(score: stream.Score, path: Path) -> Path:
 
 
 class WrapperTests(unittest.TestCase):
-    def checkout(self, mode, github_output=False):
+    def checkout(self, mode, parent="checkout"):
         """A scratch checkout holding a copy of the wrapper, with a fake docker first on PATH."""
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        root = Path(tmp.name)
-        (root / "scripts").mkdir()
+        root = Path(tmp.name) / parent
+        (root / "scripts").mkdir(parents=True)
         shutil.copy(ROOT / "scripts" / "smoke_pdf.sh", root / "scripts" / "smoke_pdf.sh")
         docker = root / "docker"
         docker.write_text(FAKE_DOCKER)
@@ -93,7 +95,6 @@ class WrapperTests(unittest.TestCase):
         self.env = dict(
             os.environ,
             PATH=f"{root}:{os.environ['PATH']}",
-            GITHUB_OUTPUT=str(root / "github_output.txt") if github_output else "",
             FAKE_DOCKER=mode,
             DOCKER_CALLS=str(root / "docker_calls.txt"),
         )
@@ -120,32 +121,36 @@ class WrapperTests(unittest.TestCase):
         [log] = (root / "user/output").glob("pdf-smoke.*/smoke.log")
         self.assertIn("PDF smoke passed", log.read_text())
 
-    def test_failed_build_reports_its_status_and_still_names_the_directory_for_upload(self):
-        root = self.checkout("build_fails", github_output=True)
+    def test_failed_build_reports_its_status_and_still_creates_the_directory(self):
+        root = self.checkout("build_fails")
         result = self.run_wrapper(root)
         self.assertEqual(17, result.returncode, result.stderr)
         [directory] = (root / "user/output").glob("pdf-smoke.*")
         self.assertFalse((directory / "smoke.log").exists())
-        # The workflow uploads this directory, so the output must be written before the build.
-        key, _, value = (root / "github_output.txt").read_text().strip().partition("=")
-        self.assertEqual("directory", key)
-        self.assertEqual(directory.resolve(), Path(value).resolve())
 
     def test_run_is_offline_unprivileged_and_mounts_only_its_own_directory(self):
         root = self.checkout("ok")
         result = self.run_wrapper(root)
         self.assertEqual(0, result.returncode, result.stderr)
-        build, run = (root / "docker_calls.txt").read_text().splitlines()
-        self.assertTrue(build.startswith("build "), build)
-        self.assertTrue(run.startswith("run "), run)
-        self.assertIn("--network none", run)
-        self.assertIn(f"--user {os.getuid()}:{os.getgid()}", run)
+        build, run = (
+            line.rstrip("\x1f").split("\x1f") for line in (root / "docker_calls.txt").read_text().splitlines()
+        )
+        self.assertEqual("build", build[0])
+        self.assertEqual("run", run[0])
+        self.assertEqual(["--network", "none"], run[run.index("--network"):][:2])
+        self.assertEqual(["--user", f"{os.getuid()}:{os.getgid()}"], run[run.index("--user"):][:2])
         # The run uses the image the build reported, and nothing else reaches the container.
-        self.assertIn(" image python -m scripts.smoke_pdf /smoke", run)
+        [directory] = (root / "user/output").glob("pdf-smoke.*")
+        self.assertEqual(["--mount", f"type=bind,source={directory},target=/smoke"], run[run.index("--mount"):][:2])
         self.assertEqual(1, run.count("--mount"))
-        self.assertRegex(run, r"--mount type=bind,source=\S*/pdf-smoke\.\w+,target=/smoke ")
-        for option in (" -v ", " -e ", "--env", "--volume"):
+        self.assertEqual(["image", "python", "-m", "scripts.smoke_pdf", "/smoke"], run[-5:])
+        for option in ("-v", "-e", "--env", "--volume"):
             self.assertNotIn(option, run)
+
+    def test_wrapper_works_when_the_checkout_path_contains_a_space(self):
+        root = self.checkout("ok", parent="with space")
+        self.assertEqual(0, self.run_wrapper(root).returncode)
+        self.assertIn(" ", str(root))
 
 
 class ValidationTests(unittest.TestCase):
@@ -250,6 +255,16 @@ class VerifyTests(unittest.TestCase):
 
     def test_a_complete_run_passes(self):
         self.verify()
+
+    def test_a_source_outside_the_run_directory_is_rejected_even_via_dotdot(self):
+        outside = self.out.parent / f"{self.out.name}-outside"
+        outside.mkdir()
+        self.addCleanup(shutil.rmtree, outside)
+        elsewhere = write(exercise_score(), outside / "exercise.musicxml")
+        run_artifacts.raw_export_path(elsewhere).write_bytes(b"raw")
+        self.summary["input"]["path"] = str(self.out / ".." / outside.name / "exercise.musicxml")
+        with self.assertRaisesRegex(ValueError, "Missing Audiveris export"):
+            self.verify()
 
     def test_a_failed_or_remote_run_is_rejected(self):
         for field, value in (("outcome", "failure"), ("simplifier", "ai"), ("mode", "remote")):

@@ -10,9 +10,6 @@ cd "$(dirname "$0")/.."
 mkdir -p user/output
 out=$(mktemp -d "$PWD/user/output/pdf-smoke.XXXXXXXX")
 echo "PDF smoke artifacts: $out"
-if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
-    echo "directory=$out" >> "$GITHUB_OUTPUT"
-fi
 
 echo "Building linux/amd64 image..."
 docker build --platform linux/amd64 --iidfile "$out/image.id" .

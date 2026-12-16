@@ -47,20 +47,22 @@ concurrency:
 jobs:
   smoke:
     runs-on: ubuntu-latest
-    # A cold run takes about 3 minutes.
-    timeout-minutes: 15
+    # A cold run takes about 3 minutes. The build (about 3), LilyPond (2) and pipeline (10)
+    # limits sum to 15, so leave headroom for the artifact upload.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - name: Build and run the offline PDF pipeline
-        id: smoke
         run: scripts/smoke_pdf.sh
       - name: Preserve synthetic run diagnostics
-        # cancelled() covers the job timeout, which failure() does not.
-        if: (failure() || cancelled()) && steps.smoke.outputs.directory != ''
+        # cancelled() covers the job timeout, which failure() does not. A glob needs no
+        # step output, which a killed step may never record.
+        if: failure() || cancelled()
         uses: actions/upload-artifact@v4
         with:
           name: pdf-smoke
-          path: ${{ steps.smoke.outputs.directory }}
+          path: user/output/pdf-smoke.*
+          if-no-files-found: ignore
           retention-days: 7

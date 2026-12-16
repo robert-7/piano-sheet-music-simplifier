@@ -74,8 +74,9 @@ def verify(out: Path) -> None:
     summary = json.loads((out / run_artifacts.RUN_SUMMARY_FILENAME).read_text())
     if (summary["outcome"], summary["simplifier"], summary["mode"]) != ("success", "music21", "local"):
         raise ValueError(f"Expected successful local music21 run: {summary}")
-    source = Path(summary["input"]["path"])
-    if not source.is_relative_to(out) or not run_artifacts.raw_export_path(source).is_file():
+    # Resolve both sides so ".." components and symlinks cannot escape the run directory.
+    source = Path(summary["input"]["path"]).resolve()
+    if not source.is_relative_to(out.resolve()) or not run_artifacts.raw_export_path(source).is_file():
         raise ValueError(f"Missing Audiveris export or raw backup in {out}: {source}")
     validation = json.loads((out / run_artifacts.SOURCE_VALIDATION_FILENAME).read_text())
     report = json.loads(run_artifacts.artifact_path(out, source.stem, "simplification_report").read_text())
