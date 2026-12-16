@@ -20,10 +20,67 @@ caught instead of relying on manual inspection.
 .venv/bin/pre-commit run --all-files
 ```
 
-A failure means one of: the plan validator rejected (or wrongly accepted) something, the rewriter
-changed RH content or measure structure it shouldn't have, or a report/artifact calculation drifted.
-Read the assertion message first -- most tests assert on the specific invariant they exist to guard,
-named in the test itself.
+## Checks by change type
+
+Use the rows that apply. Update documentation when the behavior it describes
+changes. Record the commands, results and skipped checks in the [PR template](../.github/pull_request_template.md).
+
+| Change | Review together | Focused checks |
+| --- | --- | --- |
+| Python package | `requirements.txt`, both isolated hook environments in `.pre-commit-config.yaml`, Docker build | Follow [dependency updates](#dependency-updates) and exercise the affected command |
+| CLI or backend selection | `main.py`, command handlers, README examples | `test_main`, help output, a valid invocation and an invalid flag combination |
+| PDF recognition or input validation | Audiveris integration, `source_validation.py`, setup and debugging guides | `test_audiveris`, `test_convert_pdf_to_musicxml`, `test_source_validation`. Check a valid score and a blocked input |
+| Left-hand reduction or export | Reducer, rewriter, score utilities, reports | `test_generate_simplified_musicxml_using_music21`, `test_musicxml_roundtrip`, `test_pickup_handling`, `test_repeat_preservation` |
+| Plan schema or prompts | [Schema checklist](../.claude/skills/changing-the-plan-schema/SKILL.md), compact analysis, templates | `test_simplification_plan`, `test_generate_simplified_ai`, `test_musicxml_rewriter`. Inspect manual prompts and apply a saved plan |
+| Run artifacts or reports | `ARTIFACT_SPECS`, `run_summary.json` readers, `compare_runs`, `run_e2e.sh`, [artifact map](DEBUGGING.md) | `test_run_artifacts`, `test_simplification_report`, `test_compare_runs`. Open a prior run and a fresh run |
+| External tools or rendering | Dockerfile, Compose build arguments, [setup](SETUP.md), renderer command | Rebuild the image, run the affected stage, inspect the resulting PDF and check failure reporting |
+
+### Bug fixes
+
+1. Reproduce the failure on the base revision. Reduce it to a synthetic fixture
+   and identify the expected result at the affected public entry point.
+1. Add a regression test and show it fails for the original reason. Include a
+   nearby valid case to catch overcorrection.
+1. Apply the fix, rerun the focused test, then run the suite and changed-file
+   checks above. For an export, reopen the written score. Compare right-hand
+   pitches, onsets and durations, meter, repeats and bar lengths against the
+   source. Check the intended left-hand change in the affected measures.
+1. For a rejected input, inspect the exit status, source report and run summary
+   in a fresh output directory. Verify the diagnostic identifies the problem.
+
+### Dependency updates
+
+1. Capture the baseline test results and a representative output. Keep unrelated
+   upgrades separate so a behavior change can be traced to its cause.
+1. Update direct runtime pins in `requirements.txt` and matching
+   `additional_dependencies` under both `pyright` and `unittests`. Review the
+   resolved dependency changes, including packages imported directly via a
+   transitive dependency. The Dockerfile installs the requirements file.
+1. In a fresh checkout, run the commands below. Repeat the clean install,
+   package consistency check and suite on each supported Python version
+   (3.11 through 3.14) for a compatibility claim. Record any gaps.
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt pre-commit
+.venv/bin/python -m pip check
+.venv/bin/python -m unittest discover -s tests -v
+.venv/bin/pre-commit run --all-files
+```
+
+The PR workflow filters hooks by changed paths. A requirements-only change can
+skip the Python hooks across the matrix. The separate coverage job runs the
+suite on Python 3.13. Compare results with the baseline and inspect one real
+output from the affected workflow. For MusicXML, compare musical content
+because generated identifiers and metadata can vary.
+
+### End-to-end checks
+
+`run_e2e.sh` expects a local `user/input/Kakariko_Village.pdf` and external PDF
+tools. Its `--test-simplify` flag checks for the simplified file, but the render
+step uses the original export. To verify the arrangement, pass the generated
+`*_simplified.musicxml` directly to `convert_musicxml_to_pdf` and inspect that
+PDF. For offline tests, use the synthetic scores below.
 
 ## Shared fixtures ([`tests/fixtures.py`](../tests/fixtures.py))
 

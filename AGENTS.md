@@ -18,7 +18,8 @@ python3 -m venv .venv
 .venv/bin/python -m unittest discover -s tests -p test_simplification_plan.py
 ```
 
-Before handing off changes, run `.venv/bin/python scripts/check_pr.py`. Fetch the
+Use [checks by change type](docs/TESTING.md#checks-by-change-type) for dependency
+updates, bug fixes and pipeline changes. Before handing off changes, run `.venv/bin/python scripts/check_pr.py`. Fetch the
 latest base with `git fetch origin main` before opening a PR. The script checks
 current file contents against the merge base with `origin/main`, including
 committed, staged, unstaged and new non-ignored files.
