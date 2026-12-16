@@ -69,9 +69,21 @@ repos:
         language: system
         files: ^docs/ARCHITECTURE\.md$
 
+      # The hook environments below carry their own copy of the runtime pins
+      # (pre-commit caches an environment by the text of its dependency list, so
+      # the list cannot just reference requirements.txt). This keeps the copies
+      # identical; stdlib only, so it needs no dependencies of its own.
+      - id: dependency-pins
+        name: Runtime pins match requirements.txt
+        entry: python scripts/check_dependency_pins.py
+        language: python
+        pass_filenames: false
+        files: ^(requirements\.txt|\.pre-commit-config\.yaml)$
+
       # Type-check touched source files with pyright (standard mode, config in
       # pyrightconfig.json). Uses an isolated env (language: python) with the
       # runtime deps so imports resolve in CI without installing requirements.txt.
+      # Runtime pins must match requirements.txt (see dependency-pins above).
       # pass_filenames acts as a ratchet: only files changed in the commit are
       # checked, so pre-existing type debt does not block commits, but new debt
       # in touched files does.
@@ -97,7 +109,7 @@ repos:
         name: Run unit tests
         entry: python -m unittest discover -s tests -v
         language: python
-        # Keep in sync with requirements.txt (only what the tests import).
+        # Runtime pins must match requirements.txt (see dependency-pins above).
         additional_dependencies:
           - music21==10.5.0
           - openai-agents==0.21.1
@@ -108,4 +120,6 @@ repos:
           - opencv-python-headless==5.0.0.93
         pass_filenames: false
         # The Docker packaging files are covered by tests/test_docker_packaging.py.
-        files: (\.py$|^(\.dockerignore|Dockerfile|docker-compose\.yml)$)
+        # Dependency files also trigger it, so a requirements-only PR still builds
+        # and exercises this environment.
+        files: (\.py$|^(\.dockerignore|Dockerfile|docker-compose\.yml|requirements\.txt|\.pre-commit-config\.yaml)$)

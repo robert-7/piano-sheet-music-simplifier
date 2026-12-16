@@ -26,8 +26,13 @@ committed, staged, unstaged and new non-ignored files.
 Pass another ref as a positional argument for a different target. Review any
 hook fixes and rerun. Use `.venv/bin/pre-commit run --all-files` for repository-wide
 changes such as hook updates, to verify hooks in a fresh checkout, and to
-reproduce the main branch check. When changing runtime dependencies, keep
-the local hooks' dependency pins in sync with `requirements.txt`.
+reproduce the main branch check. When changing runtime dependencies, update the pins in `requirements.txt` and
+in both local hooks' `additional_dependencies`. `scripts/check_dependency_pins.py`
+(the `dependency-pins` hook) reports a mismatch, and the `dependencies` workflow
+runs a clean install, `pip check` and the unit suite on Python 3.11 through 3.14,
+plus a Pyright pass, for any PR touching `requirements.txt`. Follow
+[dependency updates](docs/TESTING.md#dependency-updates) for the extra checks
+that packages affecting score output need.
 
 Python changes trigger the unit suite. Run it directly with
 `.venv/bin/python -m unittest discover -s tests -v`. Unit tests and local checks

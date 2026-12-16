@@ -16,6 +16,9 @@ caught instead of relying on manual inspection.
 # Check files changed for the PR
 .venv/bin/python scripts/check_pr.py
 
+# After changing a runtime pin (pins must match across requirements.txt and the hooks)
+.venv/bin/python scripts/check_dependency_pins.py
+
 # After editing .dockerignore, the Dockerfile copy scope or files under src/,
 # tests/ and scripts/ (needs git, rsync and a running Docker daemon)
 scripts/check_docker_context.sh
@@ -31,7 +34,7 @@ changes. Record the commands, results and skipped checks in the [PR template](..
 
 | Change | Review together | Focused checks |
 | --- | --- | --- |
-| Python package | `requirements.txt`, both isolated hook environments in `.pre-commit-config.yaml`, Docker build | Follow [dependency updates](#dependency-updates) and exercise the affected command |
+| Python package | `requirements.txt`, both isolated hook environments in `.pre-commit-config.yaml`, Docker build | `scripts/check_dependency_pins.py` and the `dependencies` workflow check the pins and the clean install. Follow [dependency updates](#dependency-updates) and exercise the affected command |
 | CLI or backend selection | `main.py`, command handlers, README examples | `test_main`, help output, a valid invocation and an invalid flag combination |
 | PDF recognition or input validation | Audiveris integration, `source_validation.py`, setup and debugging guides | `test_audiveris`, `test_convert_pdf_to_musicxml`, `test_source_validation`. Check a valid score and a blocked input |
 | Left-hand reduction or export | Reducer, rewriter, score utilities, reports | `test_generate_simplified_musicxml_using_music21`, `test_musicxml_roundtrip`, `test_pickup_handling`, `test_repeat_preservation` |
@@ -57,27 +60,50 @@ changes. Record the commands, results and skipped checks in the [PR template](..
 
 1. Capture the baseline test results and a representative output. Keep unrelated
    upgrades separate so a behavior change can be traced to its cause.
-1. Update direct runtime pins in `requirements.txt` and matching
-   `additional_dependencies` under both `pyright` and `unittests`. Review the
+1. Update the direct runtime pins in `requirements.txt` and the matching
+   `additional_dependencies` of both the `pyright` and `unittests` hooks in
+   `.pre-commit-config.yaml`. The hook environments are isolated and cannot
+   reference the requirements file, so each pin is declared three times.
+   `python scripts/check_dependency_pins.py` compares them (the
+   `dependency-pins` hook runs it when either file changes) and names the
+   package, both files and both line numbers of any disagreement. Review the
    resolved dependency changes, including packages imported directly via a
    transitive dependency. The Dockerfile installs the requirements file.
-1. In a fresh checkout, run the commands below. Repeat the clean install,
-   package consistency check and suite on each supported Python version
-   (3.11 through 3.14) for a compatibility claim. Record any gaps.
+1. Run the verification for each package that affects score output (table
+   below), then open the PR. The checks that follow are automatic.
 
-```bash
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt pre-commit
-.venv/bin/python -m pip check
-.venv/bin/python -m unittest discover -s tests -v
-.venv/bin/pre-commit run --all-files
-```
+What CI runs for a PR that changes `requirements.txt`:
 
-The PR workflow filters hooks by changed paths. A requirements-only change can
-skip the Python hooks across the matrix. The separate coverage job runs the
-suite on Python 3.13. Compare results with the baseline and inspect one real
-output from the affected workflow. For MusicXML, compare musical content
-because generated identifiers and metadata can vary.
+| Check | What it verifies |
+| --- | --- |
+| `dependencies` workflow, Python 3.11 to 3.14 | A clean `pip install -r requirements.txt`, the resolved `pip freeze` list, `pip check` and the verbose unit suite. Any failure fails that Python version's job |
+| `dependencies` workflow, type check | The `pyright` hook on all of `src/` with the pinned packages. The `pre-commit` workflow skips it on a PR that changes no Python file |
+| `pre-commit` workflow | `dependency-pins` (copies agree) and `unittests` (the hook environment resolves and passes), on each Python version |
+| `coverage` | The suite under coverage on 3.13 |
+
+PRs that touch neither dependency file skip the `dependencies` workflow.
+`pyright` is the only tool-only entry allowed in a hook list. A new tool-only
+dependency needs an entry in `TOOL_ONLY` in `scripts/check_dependency_pins.py`.
+Only `NAME==VERSION` pins are supported. Another form fails the check and asks
+for the script to be extended first.
+
+Automatic checks prove that the packages install together and that the suite
+passes. They do not prove that the arrangement is still correct. For packages
+that shape the output, also run the focused checks below on the base revision
+and on the branch, and compare musical content (generated identifiers and
+metadata can vary).
+
+| Package | Used for | Also verify |
+| --- | --- | --- |
+| `music21` | Parsing, reducing and exporting every score | `test_musicxml_roundtrip`, `test_pickup_handling`, `test_repeat_preservation`, `test_generate_simplified_musicxml_using_music21`. Run one real MusicXML through `generate_simplified_musicxml` before and after. Compare right-hand pitches, onsets and durations, meter, repeats and bar lengths, and check the left hand in the changed measures |
+| `pdf2image`, `opencv-python-headless` | Page rasterization for recognition (`--rasterize`) | The unit tests (`test_convert_pdf_to_musicxml`, `test_audiveris`) mock the rasterizer, so nothing automatic exercises these two. Run one PDF with `convert_pdf_to_musicxml --rasterize` (needs Audiveris and poppler) and confirm the page images and MusicXML are produced |
+| `pypdf` | Recovering title, composer and tempo from the PDF | `test_metadata_utils`. Run one PDF and confirm the title in the MusicXML |
+| `openai-agents` (and the `openai` it brings) | The AI backend and the experimental agent path | `test_generate_simplified_ai`, `test_openai_utils`. Run `--simplifier openai --manual` and inspect the rendered prompts. With an API key, apply one live plan |
+| `Jinja2` | Rendering the prompt templates | The `--manual` prompt render above |
+| `python-dotenv` | Loading `.env` | `test_openai_utils`, and a run with a `.env` that sets `LOG_LEVEL` |
+
+Record any version of Python 3.11 to 3.14 that you could not run locally. CI
+covers the clean install on all four.
 
 ### End-to-end checks
 
@@ -126,6 +152,13 @@ project's [reusable-fixtures convention](https://github.com/robert-7/piano-sheet
 
 ## What's covered, and why
 
+- **Dependency pins** (`test_check_dependency_pins.py`) -- the checker that keeps the `pyright` and
+  `unittests` hook environments on the same runtime pins as `requirements.txt`. Synthetic text
+  covers each rule: a version mismatch in one hook, a change in `requirements.txt` only, a pin
+  missing from a hook, an unlisted hook dependency, the tool-only allowance, name normalization,
+  comments, quotes and CRLF, and a missing hook or empty list failing instead of passing. Cases
+  on the checked-in files prove the parser really finds all seven pins in both hooks and detects
+  a mutated one. They skip outside a checkout.
 - **Source validation** (`test_source_validation.py`) covers part alignment, pickups,
   staff-specific meter, chord voices, compressed input limits, bounded reports
   and CLI failure paths. PDF tests supply simulated Audiveris results.
