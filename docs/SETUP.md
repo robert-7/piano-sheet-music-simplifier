@@ -1,36 +1,11 @@
 # Getting Set Up
 
-The steps below should help you get set up virtualenv and pre-commit on an Ubuntu system.
+For Python, Ruby, the virtual environment and pre-commit, follow the
+[local setup in the contributor guide](../AGENTS.md#local-checks). On Ubuntu,
+install `python3-venv` if Python cannot create the environment.
+Install `poppler-utils` for PDF utilities used by the pipeline.
 
-```bash
-# install python 3 and dependencies
-sudo apt update
-sudo apt install -y \
-    build-essential \
-    libffi-dev \
-    libssl-dev \
-    poppler-utils \
-    pre-commit \
-    python3 \
-    python-dev \
-    python3-pip \
-    python3-venv
-
-# set up pre-commit so basic linting happens before every commit
-pre-commit install
-pre-commit run --all-files
-```
-
-The steps below should help you get set up the tool on an Ubuntu system.
-
-```shell
-# set up virtualenv
-python -m venv '.venv'
-source .venv/bin/activate
-
-# install requirements
-pip install -r requirements.txt
-```
+To install the optional Git hook, run `.venv/bin/pre-commit install`.
 
 Install Java as a prerequisite for installing Audiveris.
 NOTE: This may not be required anymore as of Audiveris 5.5. Need to validate.

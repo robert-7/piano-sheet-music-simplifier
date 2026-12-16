@@ -13,6 +13,9 @@ caught instead of relying on manual inspection.
 # One module / class / method
 .venv/bin/python -m unittest tests.test_simplification_plan.SimplificationPlanTests.test_validate_plan_rejects_missing_measure
 
+# Check files changed for the PR
+.venv/bin/python scripts/check_pr.py
+
 # Everything pre-commit enforces (lint + pyright + tests)
 .venv/bin/pre-commit run --all-files
 ```

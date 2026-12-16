@@ -13,6 +13,7 @@ def git(*args: str) -> bytes:
 
 
 def main() -> int:
+    """Check working files against the PR base and return the hook exit status."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("base", nargs="?", default="origin/main")
     args = parser.parse_args()
@@ -24,7 +25,7 @@ def main() -> int:
         base = git("merge-base", "HEAD", "--end-of-options", args.base).decode().strip()
     except subprocess.CalledProcessError:
         sys.exit(
-            f"Cannot find a common ancestor with {args.base}. "
+            f"Cannot resolve a merge base with {args.base}. "
             "Fetch the base and its history or specify another base ref."
         )
 
@@ -33,7 +34,7 @@ def main() -> int:
     new = git("ls-files", "--others", "--exclude-standard", "-z")
     paths = sorted({os.fsdecode(p) for p in (tracked + new).split(b"\0") if p})
     if not paths:
-        print(f"No changed files to check against {args.base}.")
+        print(f"No changed files against {args.base}. No hooks ran.")
         return 0
 
     if not find_spec("pre_commit"):
@@ -44,6 +45,7 @@ def main() -> int:
     # Pre-commit normalizes away "./" before passing paths to hook CLIs.
     if any(path.startswith("-") for path in paths):
         sys.exit("Rename paths starting with '-' at the repository root before running hooks.")
+    print(f"Checking {len(paths)} file(s) against merge base {base[:12]} ({args.base}).", flush=True)
     return subprocess.call([sys.executable, "-m", "pre_commit", "run", "--files", *paths])
 
 

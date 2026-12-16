@@ -112,6 +112,13 @@ rewrites the LH owns the LH's notation: the local backend flattens the LH's voic
 that are not one notatable value into tied notes (`score_utils.split_complex_durations`). The RH
 keeps its voices untouched. Repeat, meter and bar-duration checks are tracked separately (issue #82).
 
+## Plan contract
+
+The OpenAI backend requests a JSON left-hand plan. The model never emits MusicXML.
+`validate_plan` in `simplification_plan.py` checks the plan, including that measures
+marked `preserve` contain no events. `musicxml_rewriter.py` applies the validated plan
+locally, preserving the right hand and score structure.
+
 ## Instrumentation
 
 Every simplification run (both the OpenAI and music21 backends) also emits a

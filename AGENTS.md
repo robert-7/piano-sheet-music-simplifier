@@ -1,27 +1,31 @@
 # Piano sheet music simplifier
 
 Help an intermediate pianist play a difficult piece. Judge left-hand changes by
-playability and musical fidelity. Keep source files intact.
+playability and musical fidelity. Give those priority when they conflict with
+technical elegance. Keep source files intact.
 
 ## Local checks
 
 From the repository root, use Git, Python 3.11 through 3.14 and system Ruby with
 RubyGems (on Ubuntu install ruby-full and build-essential). Run these commands
-in a fresh checkout. The first hook run downloads its dependencies.
+in a fresh checkout. Use the project virtual environment for Python and
+pre-commit commands. The first hook run downloads its dependencies.
 
 ```bash
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt pre-commit
+# Smoke test for the plan contract
 .venv/bin/python -m unittest discover -s tests -p test_simplification_plan.py
-.venv/bin/python scripts/check_pr.py
 ```
 
-Before opening a PR, fetch the latest base with `git fetch origin main` and run
-the last command. It checks current file contents against the merge base with
+Before handing off changes, run `.venv/bin/python scripts/check_pr.py`. Fetch the
+latest base with `git fetch origin main` before opening a PR. It checks current file contents against the merge base with
 `origin/main`, including committed, staged, unstaged and new non-ignored files.
 Pass another ref as a positional argument for a different target. Review any
 hook fixes and rerun. Use `.venv/bin/pre-commit run --all-files` for repository-wide
-changes such as hook updates and to reproduce the main branch check.
+changes such as hook updates, to verify hooks in a fresh checkout, and to
+reproduce the main branch check. When changing runtime dependencies, keep
+the local hooks' dependency pins in sync with `requirements.txt`.
 
 Python changes trigger the unit suite. Run it directly with
 `.venv/bin/python -m unittest discover -s tests -v`. Unit tests and local checks
@@ -33,7 +37,8 @@ checks you ran, any skips and their reasons.
 
 * Preserve right-hand pitches and timing, meter, repeats and measure boundaries
   when simplifying the left hand. Honor measures marked `preserve`.
-* The AI returns a JSON plan. Validate it before local code writes MusicXML.
+* The AI may emit only a JSON plan. Local code validates it and writes the
+  MusicXML. See the [plan contract](docs/ARCHITECTURE.md#plan-contract).
   For schema changes follow the [plan checklist](.claude/skills/changing-the-plan-schema/SKILL.md).
 * Cover behavior changes with unittest regressions. For imports and exports,
   exercise the public command with a small synthetic score and inspect the
@@ -41,6 +46,8 @@ checks you ran, any skips and their reasons.
   Keep private scores and credentials out of fixtures. See [testing](docs/TESTING.md).
 
 ## Where to look
+
+* See the [README](README.md) for backend selection and CLI flags.
 
 * Start with [architecture](docs/ARCHITECTURE.md) for pipeline changes.
   Keep the Mermaid diagram current and the CLI dispatcher in `main.py` thin.
