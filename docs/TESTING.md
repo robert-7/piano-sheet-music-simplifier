@@ -16,6 +16,9 @@ caught instead of relying on manual inspection.
 # Check files changed for the PR
 .venv/bin/python scripts/check_pr.py
 
+# After editing .dockerignore or the Dockerfile copy scope (needs Docker)
+scripts/check_docker_context.sh
+
 # Everything pre-commit enforces (lint + pyright + tests)
 .venv/bin/pre-commit run --all-files
 ```

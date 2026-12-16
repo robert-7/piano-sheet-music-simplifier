@@ -74,6 +74,56 @@ docker compose build
 docker compose run --rm piano-learning python3 main.py convert_musicxml_to_pdf user/input/Your_Score.musicxml --convert-with-musescore --overwrite
 ```
 
+### What the Docker image contains
+
+The image holds the application code and its tools, not your scores or
+credentials. [`.dockerignore`](../.dockerignore) is an allowlist: only `main.py`,
+`requirements.txt`, `run_e2e.sh`, `.env.template`, `src/`, `tests/` and `scripts/`
+enter the build context, and score and recognition-project formats (PDF, XML,
+MusicXML, MXL, OMR, MSCZ, MIDI) are excluded even inside those directories,
+except the tracked fixtures in `tests/data/`. Local `.env` files, `user/` and
+run artifacts never reach the image. A new file type needs no new rule, but a
+new top-level directory the image needs must be added to the allowlist.
+
+Configuration and data reach the container at run time:
+
+* `./user` is mounted at `/app/user`. Put inputs in `user/input/` and read
+  outputs from `user/output/`, or pass `--out-dir /app/user/output/<name>`. The
+  container runs as your user, so outputs are not owned by root.
+* `OPENAI_API_KEY` is passed from your shell or the project's `.env` when
+  `docker compose` substitutes variables. It is an environment variable of the
+  running container, not part of the image. Only `--simplifier openai` needs it.
+* Application code is baked into the image. After editing source, rebuild with
+  `docker compose build` (see the host `.venv` instructions above for fast
+  edit-and-test cycles).
+
+Check the build context any time you change `.dockerignore`, without printing
+any file contents:
+
+```shell
+scripts/check_docker_context.sh
+```
+
+It copies the tracked files to a temporary directory, adds synthetic sentinel
+files (including ones the older extension-based rules missed), and prints
+`PASS` or `FAIL` per path.
+
+### Images built before the allowlist
+
+Excluding files changes only future builds. An image built earlier with
+`COPY . .` and the previous rules may still contain local `.env` files or
+private scores in its layers. To check an existing image without printing
+contents, list names only:
+
+```shell
+docker run --rm --entrypoint sh piano-learning:latest -c 'ls -A /app /app/user 2>/dev/null'
+```
+
+If it lists `.env`, `user/` contents or score files, do not push or share that
+image. Rebuild with `docker compose build --no-cache`, remove the old image with
+`docker image rm <image-id>`, and rotate any API key that was present in the
+image if it was ever shared.
+
 ## Optional OpenAI setup
 
 Live OpenAI requests require `OPENAI_API_KEY`. The default MusicXML simplifier,
