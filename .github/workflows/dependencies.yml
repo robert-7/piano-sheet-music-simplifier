@@ -1,0 +1,84 @@
+---
+# Verifies a dependency change the way a user installs it: a clean
+# `pip install -r requirements.txt`, a consistency check and the unit suite on
+# every supported Python. It is separate from pre-commit.yml so documentation
+# and source-only PRs do not pay for four extra installs. pre-commit.yml
+# keeps the hook environments honest (see the dependency-pins hook). Keep the
+# Python matrix identical to the one in pre-commit.yml.
+#
+# The path filter means these jobs do not run on unrelated PRs. If a job here is
+# ever made a required status check, GitHub would wait on it forever for those
+# PRs; replace the filter with an in-job change detection first.
+
+name: dependencies
+
+# yamllint disable-line rule:truthy
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - requirements.txt
+      - .github/workflows/dependencies.yml
+  push:
+    branches: [main]
+    paths:
+      - requirements.txt
+      - .github/workflows/dependencies.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependencies-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  clean-install:
+    name: clean install + tests (py ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.11', '3.12', '3.13', '3.14']
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install requirements.txt into a clean environment
+        run: python -m pip install -r requirements.txt
+
+      - name: List the resolved package set
+        run: python -m pip freeze
+
+      - name: Check installed packages have compatible requirements (pip check)
+        run: python -m pip check
+
+      - name: Run the unit suite
+        run: python -m unittest discover -s tests -v
+
+  # pre-commit skips the pyright hook on a PR that changes no .py file, so a
+  # package upgrade that breaks type checking would first fail on main. Running
+  # the hook (rather than installing Pyright here) keeps one Pyright pin.
+  type-check:
+    name: type check against the pinned packages (pyright)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Install pre-commit
+        run: python -m pip install pre-commit
+
+      - name: Run the pyright hook on all of src/
+        run: pre-commit run pyright --all-files --show-diff-on-failure
