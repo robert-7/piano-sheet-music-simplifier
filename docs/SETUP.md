@@ -1,60 +1,61 @@
 # Getting Set Up
 
-The steps below should help you get set up virtualenv and pre-commit on an Ubuntu system.
+## Local MusicXML workflow
 
-```bash
-# install python 3 and dependencies
-sudo apt update
-sudo apt install -y \
-    build-essential \
-    libffi-dev \
-    libssl-dev \
-    poppler-utils \
-    pre-commit \
-    python3 \
-    python-dev \
-    python3-pip \
-    python3-venv
-
-# set up pre-commit so basic linting happens before every commit
-pre-commit install
-pre-commit run --all-files
-```
-
-The steps below should help you get set up the tool on an Ubuntu system.
+Use Python 3.11 through 3.14. For an Ubuntu system whose default Python is in
+that range, install Python and virtual environment support.
 
 ```shell
-# set up virtualenv
-python -m venv '.venv'
+sudo apt update
+sudo apt install -y python3 python3-venv
+```
+
+If you use a separately installed Python version, create the virtual environment
+with that interpreter. From the repository root, run the following.
+
+```shell
+python3 -m venv .venv
 source .venv/bin/activate
-
-# install requirements
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 ```
 
-Install Java as a prerequisite for installing Audiveris.
-NOTE: This may not be required anymore as of Audiveris 5.5. Need to validate.
+This is enough for the default MusicXML-to-MusicXML workflow when pip can
+install compatible wheels. If pip builds a dependency from source and reports
+missing headers or a compiler, install the build tools and the development
+packages named in the error. Common Ubuntu packages include `build-essential`,
+`python3-dev` (matching the Python version), `libffi-dev`, and `libssl-dev`.
+
+For development checks on Ubuntu, also install Git, Ruby and build tools for
+the hooks.
 
 ```shell
-sudo apt update
-apt search openjdk | grep -E "openjdk-[0-9]+-jdk"
-sudo apt install openjdk-17-jdk -y
-java -version
+sudo apt install -y git ruby-full build-essential
 ```
 
-Install Audiveris to generate .musicxml files from a PDF sheet music.
+Install pre-commit in the virtual environment using
+[local checks](../AGENTS.md#local-checks). To install the optional Git hook,
+run `.venv/bin/pre-commit install`.
+
+## PDF workflow
+
+The [Docker image](../Dockerfile) supplies the PDF tooling. It uses Audiveris
+and Java for recognition, with Poppler utilities and Tesseract language data,
+and includes MuseScore and LilyPond for rendering. The Docker configuration is
+the reference for the tool versions and packages.
+
+For local PDF input on Ubuntu, install Poppler and the Java runtime required
+by your Audiveris release. The Dockerfile uses `openjdk-21-jre-headless` for
+its pinned Audiveris version.
 
 ```shell
-# https://github.com/Audiveris/audiveris/releases/tag/5.7.1
-_version="5.7.1"
-_file="Audiveris-${_version}-ubuntu24.04-x86_64.deb"
-_download_dir="/tmp"
-wget -O "${_download_dir}/${_file}" "https://github.com/Audiveris/audiveris/releases/download/${_version}/${_file}"
-sudo apt install "${_download_dir}/${_file}"
-sudo ln -s /opt/audiveris/bin/Audiveris /usr/local/bin/audiveris
+sudo apt install -y poppler-utils
 ```
 
-Install Lilypond and MuseScore to generate PDF sheet music based on .musicxml files.
+Install Audiveris from the [release for your platform](https://github.com/Audiveris/audiveris/releases)
+and ensure `audiveris` resolves on `PATH`. Check with `java -version`,
+`audiveris -version`, and `pdfinfo -v`.
+
+For local PDF output, install MuseScore (the default) or LilyPond.
 
 ```shell
 sudo apt install -y lilypond
@@ -70,23 +71,16 @@ Note: If you're using Docker, the provided image already includes MuseScore and 
 
 ```shell
 docker compose build
-docker compose up -d
 docker compose run --rm piano-learning python3 main.py convert_musicxml_to_pdf user/input/Your_Score.musicxml --convert-with-musescore --overwrite
 ```
 
-OpenAI credentials are only required for commands that use `--simplifier openai`.
-If you are only using the default `music21` simplifier, converting PDFs, analyzing scores, or rendering PDFs, you can skip this step.
+## Optional OpenAI setup
 
-```shell
-cat > .env <<'EOF'
-OPENAI_API_KEY=INSERT_KEY_HERE
-# Optional model overrides:
-# OPENAI_MODEL=gpt-5.5
-# OPENAI_AGENT_MODEL=gpt-5.5
-# Optional logging override:
-# LOG_LEVEL=DEBUG
-EOF
-```
+Live OpenAI requests require `OPENAI_API_KEY`. The default MusicXML simplifier,
+prompt-only export with `--manual`, and applying a saved plan work without it.
+To configure live requests, copy [the environment template](../.env.template) to
+`.env` if you do not already have one. Set `OPENAI_API_KEY` and optionally
+override `OPENAI_MODEL`, `OPENAI_AGENT_MODEL`, or `LOG_LEVEL` there.
 
 Supported `LOG_LEVEL` values are `DEBUG`, `INFO`, `WARNING`, `ERROR`, and `CRITICAL`.
 If `LOG_LEVEL=DEBUG`, the app will emit debug logs such as the resolved execution context for `generate_simplified_pdf`.
