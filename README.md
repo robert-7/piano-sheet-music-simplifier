@@ -2,7 +2,23 @@
 
 ## Getting Set Up
 
-Please reference [docs/SETUP.md](docs/SETUP.md) for setup steps.
+See [setup](docs/SETUP.md) for local and Docker instructions. With the project
+environment active and an existing MusicXML score in `user/input/`, you can
+simplify it locally without credentials or PDF tools.
+
+```shell
+python main.py generate_simplified_musicxml user/input/Your_Score.musicxml
+```
+
+The run writes its simplified score and diagnostics under `user/output/`.
+Start with `run_summary.json` if an input is blocked or the output is unexpected.
+See [debugging artifacts](docs/DEBUGGING.md) for details.
+
+## Contributing
+
+Follow the [contributor guide](AGENTS.md) for development setup, local checks,
+and the musical constraints to preserve. Use the [PR template](.github/pull_request_template.md)
+to document the change and how you verified it.
 
 ## Architecture
 
@@ -102,10 +118,10 @@ For additional details for validating issues:
 
 OpenAI-specific notes:
 
-* You only need `OPENAI_API_KEY` for commands that use `--simplifier openai`.
+* Only live OpenAI requests require `OPENAI_API_KEY`.
 * The default OpenAI execution path is the Responses API in background mode.
 * `--use-agent` is supported as an experimental path for isolated validation only.
 * `--manual` renders the plan-generation prompts without calling the API, which is useful when you want to inspect the exact prompt payload independently of local code.
-* Every run leaves a standardized set of debugging artifacts (prompt inputs, raw model output and reasoning, validation report, validated plan, and generated MusicXML) plus a `run_summary.json` indexing the whole run. See [docs/DEBUGGING.md](docs/DEBUGGING.md) for the full artifact map.
+* OpenAI runs save the artifacts available for the mode and stages reached. Check `run_summary.json` for paths and status. See [docs/DEBUGGING.md](docs/DEBUGGING.md) for the full artifact map.
 
 Run `python main.py generate_simplified_musicxml --simplifier openai --manual user/input/Difficult_Sheet_Music.xml` to generate the prompt files.

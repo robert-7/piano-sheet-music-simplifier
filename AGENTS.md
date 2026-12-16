@@ -19,8 +19,9 @@ python3 -m venv .venv
 ```
 
 Before handing off changes, run `.venv/bin/python scripts/check_pr.py`. Fetch the
-latest base with `git fetch origin main` before opening a PR. It checks current file contents against the merge base with
-`origin/main`, including committed, staged, unstaged and new non-ignored files.
+latest base with `git fetch origin main` before opening a PR. The script checks
+current file contents against the merge base with `origin/main`, including
+committed, staged, unstaged and new non-ignored files.
 Pass another ref as a positional argument for a different target. Review any
 hook fixes and rerun. Use `.venv/bin/pre-commit run --all-files` for repository-wide
 changes such as hook updates, to verify hooks in a fresh checkout, and to
@@ -31,7 +32,9 @@ Python changes trigger the unit suite. Run it directly with
 `.venv/bin/python -m unittest discover -s tests -v`. Unit tests and local checks
 require no API key. PDF recognition needs Audiveris and rendering needs MuseScore
 or LilyPond. See [setup](docs/SETUP.md) for end-to-end dependencies. Report the
-checks you ran, any skips and their reasons.
+checks you ran, any skips and their reasons. Use the [PR template](.github/pull_request_template.md)
+to link the issue and record verification. Update the affected examples or
+artifact documentation when changing flags, outputs, or run diagnostics.
 
 ## Score changes
 
@@ -48,7 +51,6 @@ checks you ran, any skips and their reasons.
 ## Where to look
 
 * See the [README](README.md) for backend selection and CLI flags.
-
 * Start with [architecture](docs/ARCHITECTURE.md) for pipeline changes.
   Keep the Mermaid diagram current and the CLI dispatcher in `main.py` thin.
 * Register artifacts in `ARTIFACT_SPECS` in `run_artifacts.py`. Preserve filenames

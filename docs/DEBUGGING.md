@@ -10,6 +10,10 @@ so the names stay consistent and cannot drift silently.
 The CLI preserves the original input. Most artifacts use the input stem as a
 prefix. Run-level files use fixed names, so use a fresh output directory per run.
 
+Before sharing diagnostics, review and redact private score data, titles, local
+paths and any credentials. Use a synthetic or otherwise shareable fixture for a
+public reproduction. Share only the relevant excerpts from logs and model artifacts.
+
 ## Check the source before simplifying
 
 Open `source_validation_report.json` after PDF recognition or direct MusicXML

@@ -1,35 +1,32 @@
 # Getting Set Up
 
-For Python, Ruby, the virtual environment and pre-commit, follow the
-[local setup in the contributor guide](../AGENTS.md#local-checks). On Ubuntu,
-install `python3-venv` if Python cannot create the environment.
-Install `poppler-utils` for PDF utilities used by the pipeline.
+## Local MusicXML workflow
 
+Use Python 3.11 through 3.14. On Ubuntu, install `python3-venv` if Python
+cannot create the environment. From the repository root, run the following.
+
+```shell
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
+
+This is enough for the default MusicXML-to-MusicXML workflow. For development
+checks, follow [local checks](../AGENTS.md#local-checks) for Ruby and pre-commit.
 To install the optional Git hook, run `.venv/bin/pre-commit install`.
 
-Install Java as a prerequisite for installing Audiveris.
-NOTE: This may not be required anymore as of Audiveris 5.5. Need to validate.
+## PDF workflow
 
-```shell
-sudo apt update
-apt search openjdk | grep -E "openjdk-[0-9]+-jdk"
-sudo apt install openjdk-17-jdk -y
-java -version
-```
+The [Docker image](../Dockerfile) supplies the PDF tooling. It uses Audiveris
+and Java for recognition, with Poppler utilities and Tesseract language data,
+and includes MuseScore and LilyPond for rendering. The Docker configuration is
+the reference for the tool versions and packages.
 
-Install Audiveris to generate .musicxml files from a PDF sheet music.
+For local PDF input, install Audiveris, the Java version required by your
+Audiveris release, and `poppler-utils`. Ensure `audiveris` resolves on `PATH`.
+Check with `audiveris -version` and `pdfinfo -v`.
 
-```shell
-# https://github.com/Audiveris/audiveris/releases/tag/5.7.1
-_version="5.7.1"
-_file="Audiveris-${_version}-ubuntu24.04-x86_64.deb"
-_download_dir="/tmp"
-wget -O "${_download_dir}/${_file}" "https://github.com/Audiveris/audiveris/releases/download/${_version}/${_file}"
-sudo apt install "${_download_dir}/${_file}"
-sudo ln -s /opt/audiveris/bin/Audiveris /usr/local/bin/audiveris
-```
-
-Install Lilypond and MuseScore to generate PDF sheet music based on .musicxml files.
+For local PDF output, install MuseScore (the default) or LilyPond.
 
 ```shell
 sudo apt install -y lilypond
@@ -45,23 +42,16 @@ Note: If you're using Docker, the provided image already includes MuseScore and 
 
 ```shell
 docker compose build
-docker compose up -d
 docker compose run --rm piano-learning python3 main.py convert_musicxml_to_pdf user/input/Your_Score.musicxml --convert-with-musescore --overwrite
 ```
 
-OpenAI credentials are only required for commands that use `--simplifier openai`.
-If you are only using the default `music21` simplifier, converting PDFs, analyzing scores, or rendering PDFs, you can skip this step.
+## Optional OpenAI setup
 
-```shell
-cat > .env <<'EOF'
-OPENAI_API_KEY=INSERT_KEY_HERE
-# Optional model overrides:
-# OPENAI_MODEL=gpt-5.5
-# OPENAI_AGENT_MODEL=gpt-5.5
-# Optional logging override:
-# LOG_LEVEL=DEBUG
-EOF
-```
+Live OpenAI requests require `OPENAI_API_KEY`. The default MusicXML simplifier,
+prompt-only export with `--manual`, and applying a saved plan work without it.
+To configure live requests, copy [the environment template](../.env.template) to
+`.env` if you do not already have one. Set `OPENAI_API_KEY` and optionally
+override `OPENAI_MODEL`, `OPENAI_AGENT_MODEL`, or `LOG_LEVEL` there.
 
 Supported `LOG_LEVEL` values are `DEBUG`, `INFO`, `WARNING`, `ERROR`, and `CRITICAL`.
 If `LOG_LEVEL=DEBUG`, the app will emit debug logs such as the resolved execution context for `generate_simplified_pdf`.
