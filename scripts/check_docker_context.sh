@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Verify the Docker build context holds exactly the files the image needs.
 #
-# Copies your working files (tracked, plus untracked ones that .gitignore does
-# not hide) to a temporary directory, adds synthetic private files (local .env
+# Copies your working files (tracked or untracked, plus files .gitignore hides
+# inside main.py, src/, tests/ and scripts/, since Docker ignores .gitignore)
+# to a temporary directory, adds synthetic private files (local .env
 # files, credentials, and score or recognition-project formats at the root,
 # under user/, and inside src/, tests/ and scripts/), and builds a throwaway
 # stage that copies the context exactly as the Dockerfile's `COPY . .` does,
@@ -56,11 +57,29 @@ mkdir "$work/ctx" "$work/out"
 export LC_ALL=C  # keep sort and comm in one collation
 
 # Working files git knows about, minus tracked files deleted from the working
-# tree (git still lists them, and rsync exits 23 on a missing source).
-git ls-files -z --cached --others --exclude-standard | while IFS= read -r -d '' path; do
+# tree (git still lists them, and rsync exits 23 on a missing source). Docker
+# never reads .gitignore, so files git ignores inside the image paths (such as a
+# local_settings.py) are copied too; ignored files elsewhere (.venv, user/) are
+# not, because the allowlist already refuses everything outside the image paths.
+{
+    git ls-files -z --cached --others --exclude-standard
+    git ls-files -z --others --ignored --exclude-standard -- "${image_paths[@]}"
+} | sort -zu | while IFS= read -r -d '' path; do
     if [ -e "$path" ] || [ -L "$path" ]; then printf '%s\0' "$path"; fi
 done > "$work/files0"
 rsync -a --from0 --files-from="$work/files0" ./ "$work/ctx/"
+
+# rsync keeps symbolic links, and writing to a path that goes through one would
+# land outside the temporary directory (planting a file would truncate whatever
+# the link points at). Replace each link with an empty file, or an empty
+# directory when it points at one, so the planting below stays inside $work.
+find "$work/ctx" -type l -print0 | while IFS= read -r -d '' link; do
+    if [ -d "$link" ]; then
+        rm "$link" && mkdir "$link"
+    else
+        rm "$link" && : > "$link"
+    fi
+done
 
 # Files the image must contain: every tracked file under the image paths.
 git ls-files -z -- "${image_paths[@]}" | while IFS= read -r -d '' path; do
@@ -121,7 +140,7 @@ report() {  # report <file> <message>
     done < "$1"
 }
 report "$work/leaked" "private file reached the build context"
-report "$work/unexpected" "unexpected file in the build context (untracked, or an allowlist rule is too broad)"
+report "$work/unexpected" "unexpected file in the build context (untracked or git-ignored, or an allowlist rule is too broad)"
 report "$work/missing" "tracked file missing from the build context (an allowlist rule is too narrow)"
 
 if [ "$problems" -eq 0 ]; then

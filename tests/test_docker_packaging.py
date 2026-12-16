@@ -3,11 +3,15 @@
 ``scripts/check_docker_context.sh`` is the authoritative check: it builds a real
 context. It needs Docker, BuildKit and a base image, so it is not run by the
 unit suite. These tests cover the structure that keeps the allowlist meaningful
-and run anywhere the suite runs. They skip inside the image, which has neither
-``.dockerignore`` nor ``git``.
+and run anywhere the suite runs. They skip inside the image, which is not a git
+checkout. A checkout without ``.dockerignore`` fails them instead of skipping.
 """
+import os
 import re
+import shutil
 import subprocess
+import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -88,10 +92,17 @@ def copy_sources(dockerfile_text):
         yield [word for word in words if not word.startswith("--")][:-1]
 
 
-@unittest.skipUnless(DOCKERIGNORE.is_file(), "needs the repository checkout")
+# `.git` is a file in a linked worktree, so test for existence, not for a directory.
+# Keying the skip on `.dockerignore` would let deleting it skip its own tests.
+IN_CHECKOUT = (ROOT / ".git").exists()
+
+
+@unittest.skipUnless(IN_CHECKOUT, "needs the repository checkout")
 class DockerBuildContextTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        if not DOCKERIGNORE.is_file():
+            raise AssertionError(".dockerignore is missing from the repository")
         try:
             listing = subprocess.run(
                 ["git", "ls-files", "-z"], cwd=ROOT, check=True, capture_output=True,
@@ -184,8 +195,9 @@ class DockerBuildContextTests(unittest.TestCase):
 
     def test_dockerfile_copies_only_the_filtered_context(self):
         sources = {s for group in copy_sources(DOCKERFILE.read_text()) for s in group}
-        self.assertTrue(sources, "expected a COPY from the build context")
-        self.assertLessEqual(sources, ALLOWED_COPY_SOURCES)
+        # Equality, not a subset: dropping `COPY . .` would build an image with
+        # dependencies but no application, and still satisfy a subset check.
+        self.assertEqual(ALLOWED_COPY_SOURCES, sources)
 
     def test_no_dockerfile_specific_ignore_file(self):
         # BuildKit prefers Dockerfile.dockerignore over .dockerignore, which would
@@ -198,13 +210,122 @@ class DockerBuildContextTests(unittest.TestCase):
         self.assertRegex(text, r"(?m)^\s+context:\s*\.\s*$")
         self.assertRegex(text, r"(?m)^\s+dockerfile:\s*Dockerfile\s*$")
 
-    def test_compose_passes_dotenv_at_run_time_and_it_stays_optional(self):
-        # .env is excluded from the image, so Compose must supply it, or settings
-        # such as LOG_LEVEL and OPENAI_MODEL are silently ignored in the container.
+    def test_compose_passes_every_variable_the_app_reads(self):
+        # .env is excluded from the image, so Compose must supply settings such as
+        # LOG_LEVEL and OPENAI_MODEL, or the container silently ignores them. A
+        # bare name passes the host value and leaves it unset otherwise, which
+        # keeps the app's own defaults; `NAME=${NAME:-}` would override them
+        # with an empty string.
+        read = set()
+        for path in [ROOT / "main.py", *(ROOT / "src").rglob("*.py")]:
+            read.update(re.findall(
+                r"""(?:getenv|_get_required_env)\(\s*["']([A-Z][A-Z0-9_]*)["']""",
+                path.read_text(),
+            ))
         text = COMPOSE.read_text()
-        self.assertRegex(text, r"(?m)^\s+env_file:\s*$")
-        self.assertRegex(text, r"(?m)^\s+-\s+path:\s*\.env\s*$")
-        self.assertRegex(text, r"(?m)^\s+required:\s*false\s*$")
+        passed = set(re.findall(r"(?m)^\s+-\s+([A-Z][A-Z0-9_]*)\s*$", text))
+        self.assertTrue(read, "found no environment variables in the code")
+        self.assertEqual(
+            set(), read - passed,
+            "docker-compose.yml must pass each variable the app reads, by bare name",
+        )
+        self.assertNotRegex(text, r"(?m)^\s+env_file:", "pass variables by name instead")
+
+
+SHIM = textwrap.dedent("""\
+    #!/bin/sh
+    # Stand-in for docker: answers `info`, records the build context, then fails
+    # the build so the script stops right after it has planted its files.
+    case "$1" in
+        info) exit 0 ;;
+        build)
+            for last; do :; done
+            find "$last" | sort > "$SHIM_LISTING"
+            find "$last" -type l | sort > "$SHIM_LINKS"
+            exit 1 ;;
+    esac
+    exit 0
+""")
+
+
+@unittest.skipUnless(
+    IN_CHECKOUT and all(shutil.which(t) for t in ("git", "rsync", "bash")),
+    "needs a git checkout with git, rsync and bash",
+)
+class CheckScriptContextTests(unittest.TestCase):
+    """Run scripts/check_docker_context.sh against a throwaway repository.
+
+    A fake ``docker`` records the context the script assembles, so these cover
+    the script's own file handling without a Docker daemon.
+    """
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name).resolve()
+        self.repo, self.outside, self.bin = base / "repo", base / "outside", base / "bin"
+        for directory in (self.repo / "scripts", self.outside, self.bin):
+            directory.mkdir(parents=True)
+        shutil.copy(ROOT / "scripts" / "check_docker_context.sh", self.repo / "scripts")
+        (self.repo / "Dockerfile").write_text("FROM scratch\nCOPY . .\n")
+        (self.repo / ".gitignore").write_text("local_settings.py\n.venv/\n")
+        self.write("main.py", "")
+        self.write("requirements.txt", "")
+        self.write("src/piano_learning/app.py", "")
+        shim = self.bin / "docker"
+        shim.write_text(SHIM)
+        shim.chmod(0o755)
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        self.env.update(
+            PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}",
+            SHIM_LISTING=str(base / "listing"), SHIM_LINKS=str(base / "links"),
+        )
+        self.base = base
+
+    def write(self, relative, text):
+        path = self.repo / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def run_check(self):
+        subprocess.run(["git", "init", "-q"], cwd=self.repo, check=True, env=self.env)
+        subprocess.run(["git", "add", "-A"], cwd=self.repo, check=True, env=self.env)
+        result = subprocess.run(
+            ["bash", "scripts/check_docker_context.sh"], cwd=self.repo, env=self.env,
+            capture_output=True, text=True,
+        )
+        # Exit 3 is the fake build failing, which happens after every file is planted.
+        self.assertEqual(3, result.returncode, result.stderr)
+        listing = (self.base / "listing").read_text().splitlines()
+        links = (self.base / "links").read_text().split()
+        return listing, links
+
+    def test_tracked_symlinks_cannot_redirect_planted_files_outside_the_context(self):
+        victim = self.outside / "victim.txt"
+        victim.write_text("keep me")
+        (self.repo / "credentials.json").symlink_to(victim)
+        (self.outside / ".env").write_text("keep me too")
+        (self.repo / "tests").symlink_to(self.outside, target_is_directory=True)
+        _, links = self.run_check()
+        self.assertEqual("keep me", victim.read_text())
+        self.assertEqual("keep me too", (self.outside / ".env").read_text())
+        self.assertEqual({"victim.txt", ".env"}, {p.name for p in self.outside.iterdir()})
+        self.assertEqual([], links, "no symlink may remain in the checked context")
+
+    def test_git_ignored_files_under_image_paths_are_part_of_the_checked_context(self):
+        # Docker never reads .gitignore, so an ignored file the allowlist admits
+        # reaches the image. The check must see it to report it.
+        self.write("src/piano_learning/local_settings.py", "")
+        self.write(".venv/lib/stray.py", "")
+        listing, _ = self.run_check()
+        self.assertTrue(
+            any(p.endswith("src/piano_learning/local_settings.py") for p in listing),
+            "a git-ignored file the allowlist admits must reach the checked context",
+        )
+        self.assertFalse(
+            any(".venv" in p for p in listing),
+            "ignored paths outside the image paths stay out of the copy",
+        )
 
 
 class GlobToRegexTests(unittest.TestCase):

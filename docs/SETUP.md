@@ -95,11 +95,13 @@ Configuration and data reach the container at run time:
 * `./user` is mounted at `/app/user`. Put inputs in `user/input/` and read
   outputs from `user/output/`, or pass `--out-dir /app/user/output/<name>`. The
   container runs as your user, so outputs are not owned by root.
-* `.env` is not part of the image. Docker Compose reads it when the container
-  starts (`env_file`, optional, Compose 2.24 or later), so `OPENAI_API_KEY`,
-  `OPENAI_MODEL`, `OPENAI_AGENT_MODEL` and `LOG_LEVEL` set there reach the app.
-  `OPENAI_API_KEY` can also come from your shell. Only `--simplifier openai`
-  needs it.
+* `.env` is not part of the image. `docker-compose.yml` lists the variables the
+  app reads (`OPENAI_API_KEY`, `OPENAI_MODEL`, `OPENAI_AGENT_MODEL`,
+  `OPENAI_RUN_ATTEMPTS` and `LOG_LEVEL`) and Compose fills them from your shell
+  or the project `.env` when the container starts. Nothing else in `.env`
+  reaches the container, and a variable set in neither place stays unset, so the
+  app's own default applies. Add a name to that list when the app starts reading
+  a new variable. Only `--simplifier openai` needs `OPENAI_API_KEY`.
 * Application code is baked into the image. After editing source, rebuild with
   `docker compose build` (see the host `.venv` instructions above for fast
   edit-and-test cycles).
@@ -112,12 +114,15 @@ rsync and a running Docker daemon, and prints no file contents:
 scripts/check_docker_context.sh
 ```
 
-It copies your working files to a temporary directory, adds about 140 synthetic
+It copies your working files to a temporary directory (Docker ignores
+`.gitignore`, so files git hides inside `src/`, `tests/` and `scripts/` are
+copied too, and symbolic links become empty placeholders so nothing outside the
+temporary directory is touched), adds about 140 synthetic
 private files (local `.env` files, credentials, and score formats at the root,
 under `user/`, and inside `src/`, `tests/` and `scripts/`), and builds a
 throwaway stage that copies the context the way `COPY . .` does. The context
 must equal the tracked files the image needs. It reports a private file that got
-in, an unexpected file such as an untracked score, and a tracked file the
+in, an unexpected file such as an untracked or git-ignored score, and a tracked file the
 allowlist wrongly drops, then prints `RESULT: PASS` or `RESULT: FAIL`. Exit status
 `0` is a pass, `1` a finding, `2` a missing tool and `3` a check that could not
 run (Docker daemon down or the build failed).
@@ -128,21 +133,26 @@ structure of the allowlist without Docker and runs with the unit suite.
 
 Excluding files changes only future builds. An image built earlier with
 `COPY . .` and the previous rules may still contain local `.env` files or
-private scores in its layers. Check an existing image without printing contents.
-The command lists the names of credential, score and project files anywhere in
-the image, and prints nothing when the image is clean:
+private scores in its layers. This command is a quick look at the final `/app`
+filesystem of an existing image. It prints only the names of credential, score
+and project files:
 
 ```shell
 docker run --rm --entrypoint find piano-learning:latest /app -type f \
   \( -iname '.env*' -o -iname '*.pdf' -o -iname '*.xml' -o -iname '*.musicxml' \
   -o -iname '*.mxl' -o -iname '*.omr' -o -iname '*.mscz' -o -iname '*.mscx' \
   -o -iname '*.mid' -o -iname '*.midi' -o -iname '*.pem' -o -iname '*.key' \
+  -o -iname 'credentials*' -o -iname 'secrets*' -o -name 'id_rsa*' -o -name '.netrc' \
   -o -path '/app/user/*' \) ! -name '.env.template' ! -name '.gitkeep'
 ```
 
 An image built from the allowlist lists only the four fixtures under
-`/app/tests/data/`. Any other path is a leak, and an error from Docker (such as a
-missing image) means the check did not run. If the image leaks:
+`/app/tests/data/`, so an empty result is not expected. Any other path is a
+leak, and an error from Docker (such as a missing image) means the check did not
+run. The command does not search earlier image layers, so a clean result does
+not prove a file was never copied and later removed, and it only knows the names
+above. If you cannot rule out a leak, rebuild as described below. If the image
+leaks:
 
 1. Do not push, share or export it. Note its ID with `docker images piano-learning`.
 1. Run `docker compose down`. The `piano-learning` container references the old

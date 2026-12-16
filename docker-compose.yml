@@ -13,15 +13,17 @@ services:
     image: piano-learning:latest
     container_name: piano-learning
     working_dir: /app
-    # The image never contains .env (see .dockerignore), so pass it at run time.
-    # This is how LOG_LEVEL, OPENAI_MODEL and OPENAI_AGENT_MODEL reach the app.
-    # `required: false` needs Docker Compose 2.24 or later.
-    env_file:
-      - path: .env
-        required: false
     environment:
-      # Substituted from the shell or the project .env; overrides env_file
-      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      # The image never contains .env (see .dockerignore), so settings reach the
+      # app from the host. A bare name passes the value from your shell or from
+      # the project .env that Compose reads, and leaves it unset when neither
+      # has it, so the app's own defaults still apply. List a variable here when
+      # the app starts reading it.
+      - OPENAI_API_KEY
+      - OPENAI_MODEL
+      - OPENAI_AGENT_MODEL
+      - OPENAI_RUN_ATTEMPTS
+      - LOG_LEVEL
       - PYTHONUNBUFFERED=1
       - QT_QPA_PLATFORM=offscreen
     volumes:
