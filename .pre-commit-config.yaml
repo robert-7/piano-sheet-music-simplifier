@@ -107,4 +107,5 @@ repos:
           - pypdf==6.16.1
           - opencv-python-headless==5.0.0.93
         pass_filenames: false
-        files: \.py$
+        # The Docker packaging files are covered by tests/test_docker_packaging.py.
+        files: (\.py$|^(\.dockerignore|Dockerfile|docker-compose\.yml)$)

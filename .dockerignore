@@ -1,41 +1,34 @@
-# Python
-__pycache__/
-*.py[cod]
-*.pyo
-*.pyd
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-.coverage
-htmlcov/
+# Allowlist: the build context contains only what the image needs. Anything not
+# named below (local .env files, credentials, scores and recognition projects,
+# run artifacts, editor state) stays out of the image by default, including
+# inside src/, tests/ and scripts/. Allowed files are matched by name and
+# extension, so a private file dropped into one of those directories is not
+# copied. Matching is case-sensitive.
+#
+# A new file the image needs must be added here. scripts/check_docker_context.sh
+# fails when a tracked file is missing from the context, and
+# tests/test_docker_packaging.py fails when a new top-level path has no decision.
+# Inputs and outputs reach the container through the runtime mount of ./user
+# (see docker-compose.yml), not through the image.
+*
 
-# Virtual envs
-.venv/
-venv/
-ENV/
-env/
+# Entry point, dependency pins and the environment template.
+!main.py
+!requirements.txt
+!run_e2e.sh
+!.env.template
 
-# Git
-.git/
-.gitignore
+# Application code and the prompt templates and sample data it loads.
+!src/**/*.py
+!src/piano_learning/resources/*.j2
+!src/piano_learning/resources/sample_analysis.json
 
-# Editor/OS
-.DS_Store
-.vscode/
-
-# Project outputs
-user/output/
-*.log
-
-# Large or transient files
-*.pdf
-*.musicxml
-*.mxl
-*.png
-*.jpg
-*.jpeg
-*.svg
-
-# Build artifacts
-dist/
-build/
+# Tests, with the four tracked fixtures named so that a score dropped into
+# tests/data never matches, and the helper scripts.
+!tests/**/*.py
+!tests/data/omr_bar_overshoot.musicxml
+!tests/data/omr_overfull_bar.musicxml
+!tests/data/omr_overshooting_last_bar.musicxml
+!tests/data/omr_voice_overshoot.musicxml
+!scripts/*.py
+!scripts/*.sh

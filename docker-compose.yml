@@ -14,8 +14,16 @@ services:
     container_name: piano-learning
     working_dir: /app
     environment:
-      # Load from host .env if present
-      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      # The image never contains .env (see .dockerignore), so settings reach the
+      # app from the host. A bare name passes the value from your shell or from
+      # the project .env that Compose reads, and leaves it unset when neither
+      # has it, so the app's own defaults still apply. List a variable here when
+      # the app starts reading it.
+      - OPENAI_API_KEY
+      - OPENAI_MODEL
+      - OPENAI_AGENT_MODEL
+      - OPENAI_RUN_ATTEMPTS
+      - LOG_LEVEL
       - PYTHONUNBUFFERED=1
       - QT_QPA_PLATFORM=offscreen
     volumes:

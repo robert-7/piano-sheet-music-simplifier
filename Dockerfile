@@ -70,7 +70,11 @@ RUN set -eux; \
     ln -sf /opt/audiveris/bin/Audiveris /usr/local/bin/audiveris; \
     rm -f "$tmpdeb"
 
-# Add project files
+# Add project files. The build context is an allowlist by name and extension
+# (see .dockerignore), so this copies only the application, tests and scripts,
+# never local .env files, credentials or scores. Keep COPY sources to
+# requirements.txt and "." (tests/test_docker_packaging.py enforces this).
+# Verify with scripts/check_docker_context.sh.
 COPY . .
 
 # Default to a shell; docker-compose will set working dir, user, env, and command.
