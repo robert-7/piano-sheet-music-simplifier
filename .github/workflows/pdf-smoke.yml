@@ -1,4 +1,11 @@
 ---
+# Builds the image and runs the offline PDF pipeline on a synthetic score (see
+# scripts/smoke_pdf.sh).
+#
+# The path filter means this job does not run on unrelated PRs. If it is ever
+# made a required status check, GitHub would wait on it forever for those PRs;
+# replace the filter with in-job change detection first.
+
 name: PDF smoke
 
 # yamllint disable-line rule:truthy
@@ -40,7 +47,8 @@ concurrency:
 jobs:
   smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # A cold run takes about 3 minutes.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -49,7 +57,8 @@ jobs:
         id: smoke
         run: scripts/smoke_pdf.sh
       - name: Preserve synthetic run diagnostics
-        if: failure() && steps.smoke.outputs.directory != ''
+        # cancelled() covers the job timeout, which failure() does not.
+        if: (failure() || cancelled()) && steps.smoke.outputs.directory != ''
         uses: actions/upload-artifact@v4
         with:
           name: pdf-smoke

@@ -1,4 +1,5 @@
-"""Regressions for the release check that do not require the external score tools."""
+"""Regressions for the end-to-end PDF smoke check that do not require the external score tools."""
+import json
 import os
 import shutil
 import subprocess
@@ -6,45 +7,300 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from fixtures import two_measure_broken_arpeggio_score
+from music21 import chord
+from music21 import clef
+from music21 import meter
+from music21 import note
+from music21 import stream
+from pypdf import PdfWriter
+from pypdf.errors import PdfReadError
 
 from scripts import smoke_pdf
+from src.piano_learning.utils import run_artifacts
+from src.piano_learning.utils.score_utils import SoundingEvent
 
 ROOT = Path(__file__).resolve().parents[1]
 
+# Left hand of tests/data/pdf_smoke.ly as (lower, upper) pairs, four per bar.
+GB, FA = (55, 59), (53, 57)
+LEFT_HAND_PAIRS = [GB] * 4 + [FA] * 4 + [GB] * 4 + [FA] * 2 + [GB] * 2
 
-class SmokePdfTests(unittest.TestCase):
-    def test_failure_survives_tee_and_keeps_diagnostics_in_a_fresh_directory(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            scripts = root / "scripts"
-            scripts.mkdir()
-            wrapper = scripts / "smoke_pdf.sh"
-            shutil.copy(ROOT / "scripts" / wrapper.name, wrapper)
-            # Stand in for Docker so this test also runs inside the project image.
-            docker = root / "docker"
-            docker.write_text("""#!/usr/bin/env bash
+# Stands in for Docker. FAKE_DOCKER picks the outcome; every call is logged to DOCKER_CALLS.
+FAKE_DOCKER = """#!/usr/bin/env bash
+echo "$*" >> "$DOCKER_CALLS"
 if [[ "$1" == build ]]; then
+    if [[ "$FAKE_DOCKER" == build_fails ]]; then
+        echo "build broke" >&2
+        exit 17
+    fi
     while [[ "$1" != --iidfile ]]; do shift || exit 2; done
     echo image > "$2"
     exit 0
 fi
-echo "MuseScore failed" >&2
-exit 23
-""")
-            docker.chmod(0o755)
-            env = dict(os.environ, PATH=f"{root}:{os.environ['PATH']}", GITHUB_OUTPUT="")
-            for _ in range(2):
-                result = subprocess.run(["bash", str(wrapper)], env=env, capture_output=True, text=True)
-                self.assertEqual(23, result.returncode, result.stderr)
-            logs = list((root / "user/output").glob("pdf-smoke.*/smoke.log"))
-            self.assertEqual(2, len(logs))
-            for log in logs:
-                self.assertIn("MuseScore failed", log.read_text())
+if [[ "$FAKE_DOCKER" == run_fails ]]; then
+    echo "MuseScore failed" >&2
+    exit 23
+fi
+echo "PDF smoke passed"
+"""
 
-    def test_missing_measures_are_rejected_even_when_both_hands_match(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "short.musicxml"
-            two_measure_broken_arpeggio_score().write("musicxml", fp=path)
-            with self.assertRaisesRegex(ValueError, "expected bars"):
-                smoke_pdf.read_hands(path)
+
+def exercise_score(rh=None, chords=False, rh_bars=(1, 2, 3, 4), lh_bars=(1, 2, 3, 4)) -> stream.Score:
+    """The pdf_smoke.ly exercise, either as written (eighths) or as the arrangement (chords).
+
+    ``rh_bars`` and ``lh_bars`` are the measure numbers of each hand, one entry per bar.
+    """
+    rh = smoke_pdf.RIGHT_HAND_PITCHES if rh is None else rh
+    score = stream.Score()
+    for part_id, bars in (("RH", rh_bars), ("LH", lh_bars)):
+        part = stream.Part(id=part_id)
+        for index, number in enumerate(bars):
+            measure = stream.Measure(number=number)
+            if index == 0:
+                measure.insert(0, clef.TrebleClef() if part_id == "RH" else clef.BassClef())
+                measure.insert(0, meter.TimeSignature("4/4"))
+            if part_id == "RH":
+                for pitch in rh[index * 4:(index + 1) * 4]:
+                    measure.append(note.Note(pitch, quarterLength=1))
+            else:
+                for pair in LEFT_HAND_PAIRS[index * 4:(index + 1) * 4]:
+                    if chords:
+                        measure.append(chord.Chord(pair, quarterLength=1))
+                    else:
+                        for pitch in pair:
+                            measure.append(note.Note(pitch, quarterLength=0.5))
+            part.append(measure)
+        score.insert(0, part)
+    return score
+
+
+def write(score: stream.Score, path: Path) -> Path:
+    score.write("musicxml", fp=path)
+    return path
+
+
+class WrapperTests(unittest.TestCase):
+    def checkout(self, mode, github_output=False):
+        """A scratch checkout holding a copy of the wrapper, with a fake docker first on PATH."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "scripts").mkdir()
+        shutil.copy(ROOT / "scripts" / "smoke_pdf.sh", root / "scripts" / "smoke_pdf.sh")
+        docker = root / "docker"
+        docker.write_text(FAKE_DOCKER)
+        docker.chmod(0o755)
+        self.env = dict(
+            os.environ,
+            PATH=f"{root}:{os.environ['PATH']}",
+            GITHUB_OUTPUT=str(root / "github_output.txt") if github_output else "",
+            FAKE_DOCKER=mode,
+            DOCKER_CALLS=str(root / "docker_calls.txt"),
+        )
+        return root
+
+    def run_wrapper(self, root):
+        wrapper = root / "scripts" / "smoke_pdf.sh"
+        return subprocess.run(["bash", str(wrapper)], env=self.env, capture_output=True, text=True)
+
+    def test_failure_survives_tee_and_keeps_diagnostics_in_a_fresh_directory(self):
+        root = self.checkout("run_fails")
+        for _ in range(2):
+            result = self.run_wrapper(root)
+            self.assertEqual(23, result.returncode, result.stderr)
+        logs = list((root / "user/output").glob("pdf-smoke.*/smoke.log"))
+        self.assertEqual(2, len(logs))
+        for log in logs:
+            self.assertIn("MuseScore failed", log.read_text())
+
+    def test_success_exits_zero_and_logs_the_run(self):
+        root = self.checkout("ok")
+        result = self.run_wrapper(root)
+        self.assertEqual(0, result.returncode, result.stderr)
+        [log] = (root / "user/output").glob("pdf-smoke.*/smoke.log")
+        self.assertIn("PDF smoke passed", log.read_text())
+
+    def test_failed_build_reports_its_status_and_still_names_the_directory_for_upload(self):
+        root = self.checkout("build_fails", github_output=True)
+        result = self.run_wrapper(root)
+        self.assertEqual(17, result.returncode, result.stderr)
+        [directory] = (root / "user/output").glob("pdf-smoke.*")
+        self.assertFalse((directory / "smoke.log").exists())
+        # The workflow uploads this directory, so the output must be written before the build.
+        key, _, value = (root / "github_output.txt").read_text().strip().partition("=")
+        self.assertEqual("directory", key)
+        self.assertEqual(directory.resolve(), Path(value).resolve())
+
+    def test_run_is_offline_unprivileged_and_mounts_only_its_own_directory(self):
+        root = self.checkout("ok")
+        result = self.run_wrapper(root)
+        self.assertEqual(0, result.returncode, result.stderr)
+        build, run = (root / "docker_calls.txt").read_text().splitlines()
+        self.assertTrue(build.startswith("build "), build)
+        self.assertTrue(run.startswith("run "), run)
+        self.assertIn("--network none", run)
+        self.assertIn(f"--user {os.getuid()}:{os.getgid()}", run)
+        # The run uses the image the build reported, and nothing else reaches the container.
+        self.assertIn(" image python -m scripts.smoke_pdf /smoke", run)
+        self.assertEqual(1, run.count("--mount"))
+        self.assertRegex(run, r"--mount type=bind,source=\S*/pdf-smoke\.\w+,target=/smoke ")
+        for option in (" -v ", " -e ", "--env", "--volume"):
+            self.assertNotIn(option, run)
+
+
+class ValidationTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+
+    def test_recognition_of_the_exercise_returns_the_right_hand_and_the_expected_chords(self):
+        melody, chords = smoke_pdf.check_recognition(write(exercise_score(), self.tmp / "ok.musicxml"))
+        self.assertEqual(16, len(melody))
+        self.assertEqual(32, len(chords))
+        self.assertEqual([SoundingEvent(1, 0, 1, 55), SoundingEvent(1, 0, 1, 59)], chords[:2])
+        self.assertEqual([SoundingEvent(4, 3, 1, 55), SoundingEvent(4, 3, 1, 59)], chords[-2:])
+
+    def test_recognition_rejects_a_misread_right_hand_note(self):
+        rh = list(smoke_pdf.RIGHT_HAND_PITCHES)
+        rh[5] += 1
+        source = write(exercise_score(rh=rh), self.tmp / "misread.musicxml")
+        with self.assertRaisesRegex(ValueError, "RH quarter notes"):
+            smoke_pdf.check_recognition(source)
+
+    def test_recognition_rejects_a_misread_left_hand(self):
+        score = exercise_score()
+        score.parts[1].recurse().getElementsByClass(note.Note)[-1].pitch.midi = 60
+        source = write(score, self.tmp / "bass.musicxml")
+        with self.assertRaisesRegex(ValueError, "alternating LH eighths"):
+            smoke_pdf.check_recognition(source)
+
+    def test_recognition_rejects_an_arrangement_passed_off_as_the_source(self):
+        source = write(exercise_score(chords=True), self.tmp / "chords.musicxml")
+        with self.assertRaisesRegex(ValueError, "alternating LH eighths"):
+            smoke_pdf.check_recognition(source)
+
+    def test_arrangement_accepts_unchanged_right_hand_and_quarter_chords(self):
+        melody, chords = smoke_pdf.check_recognition(write(exercise_score(), self.tmp / "src.musicxml"))
+        smoke_pdf.check_arrangement(write(exercise_score(chords=True), self.tmp / "out.musicxml"), melody, chords)
+
+    def test_arrangement_rejects_a_changed_right_hand(self):
+        melody, chords = smoke_pdf.check_recognition(write(exercise_score(), self.tmp / "src.musicxml"))
+        rh = list(smoke_pdf.RIGHT_HAND_PITCHES)
+        rh[0] += 2
+        arrangement = write(exercise_score(rh=rh, chords=True), self.tmp / "out.musicxml")
+        with self.assertRaisesRegex(ValueError, "RH pitches or timing changed"):
+            smoke_pdf.check_arrangement(arrangement, melody, chords)
+
+    def test_arrangement_rejects_the_unsimplified_left_hand(self):
+        # This is what MuseScore would receive if it were fed the original export.
+        melody, chords = smoke_pdf.check_recognition(write(exercise_score(), self.tmp / "src.musicxml"))
+        original = write(exercise_score(), self.tmp / "out.musicxml")
+        with self.assertRaisesRegex(ValueError, "expected 16 LH quarter chords"):
+            smoke_pdf.check_arrangement(original, melody, chords)
+
+    def test_hands_must_each_hold_bars_one_to_four_in_order(self):
+        cases = {
+            "two bars": dict(rh_bars=(1, 2), lh_bars=(1, 2)),
+            "left hand missing a bar": dict(lh_bars=(1, 2, 3)),
+            "right hand missing a bar": dict(rh_bars=(1, 2, 3)),
+            "left hand out of order": dict(lh_bars=(1, 2, 4, 3)),
+            "right hand repeats a bar": dict(rh_bars=(1, 2, 2, 3)),
+            "an extra bar": dict(rh_bars=(1, 2, 3, 4, 5), lh_bars=(1, 2, 3, 4, 5)),
+        }
+        for name, bars in cases.items():
+            with self.subTest(name):
+                path = write(exercise_score(**bars), self.tmp / f"{name.replace(' ', '_')}.musicxml")
+                with self.assertRaisesRegex(ValueError, "expected bars 1-4 in order"):
+                    smoke_pdf.read_hands(path)
+
+
+class VerifyTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.out = Path(tmp.name)
+        self.source = write(exercise_score(), self.out / "exercise.musicxml")
+        run_artifacts.raw_export_path(self.source).write_bytes(b"raw")
+        self.summary = {
+            "outcome": "success", "simplifier": "music21", "mode": "local",
+            "input": {"path": str(self.source)},
+        }
+        self.validation = {"status": "passed"}
+        self.report = {"measuresChanged": 4}
+        self.simplified = run_artifacts.artifact_path(self.out, "exercise", "simplified_musicxml")
+        write(exercise_score(chords=True), self.simplified)
+        self.renderer_input = self.out / f"{self.simplified.stem}.MuseScore.musicxml"
+        write(exercise_score(chords=True), self.renderer_input)
+        self.pdf = self.renderer_input.with_suffix(".pdf")
+        self.write_pdf(pages=1)
+
+    def write_pdf(self, pages):
+        writer = PdfWriter()
+        for _ in range(pages):
+            writer.add_blank_page(width=200, height=200)
+        with self.pdf.open("wb") as handle:
+            writer.write(handle)
+
+    def verify(self):
+        (self.out / run_artifacts.RUN_SUMMARY_FILENAME).write_text(json.dumps(self.summary))
+        (self.out / run_artifacts.SOURCE_VALIDATION_FILENAME).write_text(json.dumps(self.validation))
+        run_artifacts.artifact_path(self.out, "exercise", "simplification_report").write_text(json.dumps(self.report))
+        smoke_pdf.verify(self.out)
+
+    def test_a_complete_run_passes(self):
+        self.verify()
+
+    def test_a_failed_or_remote_run_is_rejected(self):
+        for field, value in (("outcome", "failure"), ("simplifier", "ai"), ("mode", "remote")):
+            with self.subTest(field):
+                self.summary[field] = value
+                with self.assertRaisesRegex(ValueError, "successful local music21 run"):
+                    self.verify()
+                self.summary[field] = {"outcome": "success", "simplifier": "music21", "mode": "local"}[field]
+
+    def test_a_missing_raw_backup_is_rejected(self):
+        run_artifacts.raw_export_path(self.source).unlink()
+        with self.assertRaisesRegex(ValueError, "raw backup"):
+            self.verify()
+
+    def test_a_source_outside_the_run_directory_is_rejected(self):
+        with tempfile.TemporaryDirectory() as elsewhere:
+            moved = Path(elsewhere) / self.source.name
+            shutil.copy(self.source, moved)
+            run_artifacts.raw_export_path(moved).write_bytes(b"raw")
+            self.summary["input"]["path"] = str(moved)
+            with self.assertRaisesRegex(ValueError, "raw backup"):
+                self.verify()
+
+    def test_source_validation_that_did_not_pass_is_rejected(self):
+        self.validation["status"] = "blocked"
+        with self.assertRaisesRegex(ValueError, "clean source"):
+            self.verify()
+
+    def test_a_run_that_did_not_change_every_bar_is_rejected(self):
+        self.report["measuresChanged"] = 3
+        with self.assertRaisesRegex(ValueError, "four changed bars"):
+            self.verify()
+
+    def test_the_original_score_reaching_the_renderer_is_rejected(self):
+        write(exercise_score(), self.renderer_input)
+        with self.assertRaisesRegex(ValueError, "expected 16 LH quarter chords"):
+            self.verify()
+
+    def test_a_missing_renderer_input_is_rejected(self):
+        self.renderer_input.unlink()
+        with self.assertRaisesRegex(Exception, "Failed to load score"):
+            self.verify()
+
+    def test_an_unreadable_or_empty_pdf_is_rejected(self):
+        self.pdf.write_bytes(b"not a pdf")
+        with self.assertRaises(PdfReadError):
+            self.verify()
+        self.write_pdf(pages=0)
+        with self.assertRaisesRegex(ValueError, "No pages"):
+            self.verify()
+
+
+if __name__ == "__main__":
+    unittest.main()

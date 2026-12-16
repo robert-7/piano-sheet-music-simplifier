@@ -39,8 +39,8 @@ changes. Record the commands, results and skipped checks in the [PR template](..
 | PDF recognition or input validation | Audiveris integration, `source_validation.py`, setup and debugging guides | `test_audiveris`, `test_convert_pdf_to_musicxml`, `test_source_validation`. Check a valid score and a blocked input |
 | Left-hand reduction or export | Reducer, rewriter, score utilities, reports | `test_generate_simplified_musicxml_using_music21`, `test_musicxml_roundtrip`, `test_pickup_handling`, `test_repeat_preservation` |
 | Plan schema or prompts | [Schema checklist](../.claude/skills/changing-the-plan-schema/SKILL.md), compact analysis, templates | `test_simplification_plan`, `test_generate_simplified_ai`, `test_musicxml_rewriter`. Inspect manual prompts and apply a saved plan |
-| Run artifacts or reports | `ARTIFACT_SPECS`, `run_summary.json` readers, `compare_runs`, `run_e2e.sh`, [artifact map](DEBUGGING.md) | `test_run_artifacts`, `test_simplification_report`, `test_compare_runs`. Open a prior run and a fresh run |
-| External tools or rendering | Dockerfile, Compose build arguments, [setup](SETUP.md), renderer command | Run the [PDF smoke test](#end-to-end-checks), inspect the resulting PDF and check failure reporting |
+| Run artifacts or reports | `ARTIFACT_SPECS`, `run_summary.json` readers, `compare_runs`, `run_e2e.sh`, `scripts/smoke_pdf.py`, [artifact map](DEBUGGING.md) | `test_run_artifacts`, `test_simplification_report`, `test_compare_runs`, `test_smoke_pdf`. Open a prior run and a fresh run |
+| External tools or rendering | Dockerfile, Compose build arguments, [setup](SETUP.md), renderer command | Run the [PDF smoke test](#end-to-end-checks), inspect the resulting PDF and check failure reporting. The smoke test renders with MuseScore only, so also run the affected stage for a LilyPond change (`--convert-with-lilypond`) |
 | Docker build context or image contents | `.dockerignore`, Dockerfile `COPY` sources, the Compose `environment` list, [image contents](SETUP.md#what-the-docker-image-contains) | `test_docker_packaging`, then `scripts/check_docker_context.sh`. A tracked file the image needs must be allowlisted, and no private file may reach the context |
 
 ### Bug fixes
@@ -121,7 +121,7 @@ covers the clean install on all four.
 
 ### End-to-end checks
 
-Run the release smoke test from the repository root with Docker running.
+Run the PDF smoke test from the repository root with Docker running.
 The build needs network access and support for Linux amd64 containers.
 No local score, Python installation, Compose configuration or API key is needed.
 
@@ -137,8 +137,10 @@ both the simplified score and the MusicXML music21 passes to MuseScore.
 Expect four bars in order, 16 unchanged right-hand notes and 32 left-hand
 eighth notes reduced to 16 two-note quarter chords, plus a readable PDF.
 
-Each run prints a fresh `user/output/pdf-smoke.*` directory. On failure, start
-with `smoke.log`, then check `audiveris.log` and `piano_learning.log`.
+Each run prints a fresh `user/output/pdf-smoke.*` directory, which is yours to
+delete (`rm -rf user/output/pdf-smoke.*`). The container runs as your user, as
+in Compose, so the files are not root-owned. On failure, start with `smoke.log`,
+then check `audiveris.log` and `piano_learning.log`.
 A successful `run_summary.json` covers simplification only. Rendering can still
 fail. The separate PDF smoke workflow saves the synthetic directory for seven
 days on failure. Build errors appear in the job log.
@@ -167,6 +169,9 @@ a `music21.stream.Score`:
 `tests/data` holds small trimmed slices of real Audiveris files
 (each opens with a comment naming its source bars and the pathology). They are listed in
 `fixtures.REAL_OMR_FIXTURES`, and the local export regression runs on all four.
+The directory also holds `pdf_smoke.ly`, a synthetic exercise for the
+[PDF smoke test](#end-to-end-checks) rather than a real Audiveris file.
+`scripts/smoke_pdf.py` repeats its notes, so edit the two together.
 Source validation blocks `omr_bar_overshoot` and `omr_overfull_bar` at the public command.
 Tests exercise the export layer separately on those inputs. The other two fixtures
 lack a time signature, so bar-length checks cannot determine their meter.

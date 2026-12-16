@@ -84,9 +84,11 @@ run that fails extraction or validation still leaves the raw response and a
 `validation_report.json` explaining why it failed.
 
 Load-bearing names -- `<stem>_analysis.json`, `<stem>_simplified.musicxml`, and
-`<stem>_simplification_report.json` -- are consumed by `run_e2e.sh` and the
-`compare_runs` sub-command. They are pinned in `run_artifacts.ARTIFACT_SPECS` and
-guarded by `tests/test_run_artifacts.py`; renaming them breaks those consumers.
+`<stem>_simplification_report.json` -- are consumed by `run_e2e.sh`, the
+`compare_runs` sub-command and `scripts/smoke_pdf.py`, which also reads the keys
+`outcome`, `simplifier`, `mode` and `input.path` of `run_summary.json`. They are
+pinned in `run_artifacts.ARTIFACT_SPECS` and guarded by
+`tests/test_run_artifacts.py`; renaming them breaks those consumers.
 
 ## Answering common questions
 

@@ -82,9 +82,9 @@ extension. The build context contains only `main.py`, `requirements.txt`,
 `run_e2e.sh`, `.env.template`, the Python modules, prompt templates and sample
 data under `src/`, the Python tests, four named MusicXML fixtures and the
 synthetic LilyPond exercise under `tests/`, and the scripts in `scripts/`.
-Everything else stays out, even inside
-those directories: local `.env` files, credentials, scores and recognition
-projects in any format or letter case, `user/` and run artifacts.
+Everything else stays out, even inside those directories: local `.env` files,
+credentials, scores and recognition projects in any format or letter case,
+`user/` and run artifacts.
 
 A new file the image needs must be added to `.dockerignore`. That includes a new
 top-level path, a new kind of resource under `src/`, and a new fixture under

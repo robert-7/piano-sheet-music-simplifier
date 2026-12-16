@@ -1,5 +1,6 @@
 \version "2.24.3"
 % Original synthetic exercise. Each pair of eighths becomes one quarter chord.
+% scripts/smoke_pdf.py and tests/test_smoke_pdf.py repeat these notes. Edit them together.
 \header { tagline = ##f }
 \paper { indent = 0 }
 \score {

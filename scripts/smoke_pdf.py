@@ -1,4 +1,9 @@
-"""Exercise the public offline pipeline in the image built by smoke_pdf.sh."""
+"""Exercise the public offline pipeline in the image built by smoke_pdf.sh.
+
+Run it as ``python -m scripts.smoke_pdf <output dir>`` from the repository root.
+It imports the application package and reads ``tests/data/pdf_smoke.ly`` by a
+relative path. The expected notes below mirror that exercise bar for bar.
+"""
 import json
 import subprocess
 import sys
@@ -12,6 +17,13 @@ from src.piano_learning.utils import score_utils
 from src.piano_learning.utils.score_utils import SoundingEvent
 
 
+LILYPOND_TIMEOUT_SECONDS = 120
+PIPELINE_TIMEOUT_SECONDS = 600
+# Right hand of tests/data/pdf_smoke.ly: E4 G4 A4 G4 / F4 A4 G4 F4 / E4 D4 E4 G4 / F4 E4 D4 E4.
+# Written out here, not read from the pipeline, so a note Audiveris misreads fails the check.
+RIGHT_HAND_PITCHES = [64, 67, 69, 67, 65, 69, 67, 65, 64, 62, 64, 67, 65, 64, 62, 64]
+
+
 def read_hands(path: Path) -> tuple[list[SoundingEvent], list[SoundingEvent]]:
     """Reparse each stage from disk, including the file sent to MuseScore."""
     rh, lh = score_utils.split_hands(score_utils.load_score(str(path)))
@@ -23,9 +35,13 @@ def read_hands(path: Path) -> tuple[list[SoundingEvent], list[SoundingEvent]]:
 
 
 def check_recognition(source: Path) -> tuple[list[SoundingEvent], list[SoundingEvent]]:
+    """Check what Audiveris read, and return the right hand and the expected arrangement."""
     melody, bass = read_hands(source)
-    if len(melody) != 16:
-        raise ValueError(f"{source}: expected 16 RH notes, got {len(melody)}")
+    quarters = [
+        SoundingEvent(i // 4 + 1, i % 4, 1, pitch) for i, pitch in enumerate(RIGHT_HAND_PITCHES)
+    ]
+    if melody != quarters:
+        raise ValueError(f"{source}: expected 16 RH quarter notes {quarters}, got {melody}")
 
     # The last bar switches from F-A to G-B halfway through.
     gb, fa = (55, 59), (53, 57)
@@ -84,12 +100,16 @@ def run(out: Path) -> None:
     # LilyPond changes into the output directory before parsing its input.
     # Feed the score directly so lookup never depends on its search path.
     with Path("tests/data/pdf_smoke.ly").open("rb") as fixture:
-        subprocess.run(["lilypond", "-o", str(out / "exercise"), "-"], stdin=fixture, check=True)
+        subprocess.run(
+            ["lilypond", "-o", str(out / "exercise"), "-"],
+            stdin=fixture, check=True, timeout=LILYPOND_TIMEOUT_SECONDS,
+        )
     print("Running generate_simplified_pdf (Audiveris, music21, MuseScore)...", flush=True)
+    # A hung tool fails here, as an ordinary failure, so the workflow still saves the diagnostics.
     subprocess.run([
         sys.executable, "main.py", "--out-dir", str(out), "generate_simplified_pdf",
         "--pdf_path", str(out / "exercise.pdf"), "--simplifier", "music21",
-    ], check=True)
+    ], check=True, timeout=PIPELINE_TIMEOUT_SECONDS)
     verify(out)
     print("PDF smoke passed")
 
