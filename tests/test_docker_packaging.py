@@ -23,7 +23,7 @@ COMPOSE = ROOT / "docker-compose.yml"
 # Tracked top-level paths kept out of the image on purpose. A new top-level path
 # must be allowlisted in .dockerignore or listed here, so the choice is explicit.
 INTENTIONALLY_EXCLUDED = frozenset({
-    ".claude", ".coveragerc", ".dockerignore", ".github", ".gitignore",
+    ".agents", ".claude", ".coveragerc", ".dockerignore", ".github", ".gitignore",
     ".markdownlint.rb", ".pre-commit-config.yaml", ".vscode", ".yamllint.yaml",
     "AGENTS.md", "CLAUDE.md", "Dockerfile", "LICENSE", "README.md",
     "docker-compose.yml", "docs", "pyrightconfig.json", "user",
