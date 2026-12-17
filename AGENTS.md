@@ -66,8 +66,9 @@ artifact documentation when changing flags, outputs, or run diagnostics.
 ## Reusable workflows
 
 In Codex, use the examples below with the relevant issue, PR or change.
-In Claude Code (which imports this guide) or another client, ask it to read
-and follow the linked file directly. Edit each workflow only in its SKILL.md
+Claude Code finds the same skills through symlinks in `.claude/skills/`, so
+`/review-pr` works there too. Another client can read and follow the linked
+file directly. Edit each workflow only in its SKILL.md under `.agents/skills/`
 and do not copy it here.
 
 * [Implement an issue](.agents/skills/implement-issue/SKILL.md) with `$implement-issue #126`.
