@@ -1,4 +1,5 @@
 import json
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -18,6 +19,10 @@ from src.piano_learning.utils import run_artifacts
 from src.piano_learning.utils import simplification_plan
 from src.piano_learning.utils import simplification_report
 from tests import fixtures
+from tests.source_fixtures import BASS
+from tests.source_fixtures import METER
+from tests.source_fixtures import score
+from tests.source_fixtures import TREBLE
 
 
 class PdfPipelineTests(unittest.TestCase):
@@ -49,6 +54,7 @@ class PdfPipelineTests(unittest.TestCase):
         for detail in (str(self.source), summary["stage"], "Traceback"):
             self.assertIn(detail, log)
         self.assertFalse(self.xml.exists())
+        self.assertNotIn("repair_musicxml", result.stderr)
 
     def run_cli(self, *, duration=None, success=False):
         argv = self.argv.copy()
@@ -123,6 +129,79 @@ class PdfPipelineTests(unittest.TestCase):
         self.assertIsNone(summary["model"])
         self.assertEqual(summary["export"], "not_run")
         self.assertEqual(summary["render"], "not_run")
+
+    def test_blocked_pdf_suggests_repair_of_the_actual_export(self):
+        self.out = self.source.parent / "blocked run"
+        self.out.mkdir()
+        existing_repair = self.out.with_name("blocked run-repair")
+        export = self.out / "Pianist's score.xml"
+        self.argv = [main.__file__, "--out-dir", str(self.out), "generate_simplified_pdf",
+                     "--pdf_path", str(self.source.with_suffix(".pdf"))]
+        for events, status, rule, backend in (
+            (TREBLE, "review", "missing_staff_events", "music21"),
+            (TREBLE + TREBLE + BASS, "error", "overfull_measure", "openai"),
+        ):
+            with self.subTest(status=status, backend=backend):
+                expected_repair = existing_repair
+                if status == "error":
+                    existing_repair.mkdir()
+                    expected_repair = self.out.with_name("blocked run-repair-2")
+                argv = [*self.argv, "--simplifier", backend]
+                export.write_text(score(f'<measure number="1">{METER}{events}</measure>'), encoding="utf-8")
+                result = convert_pdf_to_musicxml.audiveris.ConversionResult(
+                    outputs=[export], log_path=self.out / "audiveris.log", workspace=self.out
+                )
+                with (
+                    mock.patch.object(sys, "argv", argv),
+                    mock.patch.object(main.logging, "basicConfig"),
+                    mock.patch.object(main.logging, "FileHandler"),
+                    mock.patch.object(convert_pdf_to_musicxml.audiveris, "convert_pdf_to_musicxml", return_value=result),
+                    mock.patch.object(main, "run_simplification_backend") as simplify,
+                    mock.patch.object(convert_musicxml_to_pdf, "convert_musicxml_to_pdf") as render,
+                    self.assertLogs(level="WARNING") as logs,
+                    self.assertRaises(SystemExit) as raised,
+                ):
+                    main.main()
+                self.assertEqual(raised.exception.code, 1)
+                simplify.assert_not_called()
+                render.assert_not_called()
+                message = "\n".join(logs.output)
+                self.assertIn(rule, message)
+                self.assertIn("source_validation_report.json", message)
+                commands = [line for line in message.splitlines() if line.startswith("python3 main.py ")]
+                self.assertEqual(len(commands), 1, message)
+                tokens = shlex.split(commands[0])
+                args = main.build_parser().parse_args(tokens[2:])
+                self.assertEqual(args.command, "repair_musicxml")
+                self.assertEqual(args.musicxml_path, export)
+                self.assertEqual(args.out_dir, expected_repair)
+                self.assertFalse(args.out_dir.exists())
+                self.assertIn("generate_simplified_pdf --musicxml_path", message)
+                self.assertEqual(self.read("source_validation_report.json")["status"], status)
+                summary = self.read()
+                self.assertEqual(summary["outcome"], "failed")
+                self.assertEqual(summary["stage"], "conversion")
+                self.assertEqual(summary["simplifier"], backend)
+                self.assertEqual(summary["validation"]["status"], status)
+                self.assertEqual(summary["export"], "not_run")
+                self.assertEqual(summary["render"], "not_run")
+                self.assertEqual(export.with_suffix(".xml.raw").read_bytes(), export.read_bytes())
+
+    def test_no_repair_suggestion_when_audiveris_fails(self):
+        self.argv[-2:] = ["--pdf_path", str(self.source.with_suffix(".pdf"))]
+        with (
+            mock.patch.object(sys, "argv", self.argv),
+            mock.patch.object(main.logging, "basicConfig"),
+            mock.patch.object(main.logging, "FileHandler"),
+            mock.patch.object(convert_pdf_to_musicxml.audiveris, "convert_pdf_to_musicxml", side_effect=RuntimeError("OMR")),
+            self.assertLogs(level="WARNING") as logs,
+            self.assertRaises(SystemExit) as raised,
+        ):
+            main.main()
+        self.assertEqual(raised.exception.code, 1)
+        self.assertNotIn("repair_musicxml", "\n".join(logs.output))
+        self.assertEqual(self.read()["stage"], "conversion")
+        self.assertFalse((self.out / "source_validation_report.json").exists())
 
     def test_missing_renderer_output_for_pdf_input(self):
         recognized = self.source
