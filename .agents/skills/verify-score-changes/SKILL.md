@@ -62,9 +62,9 @@ and record backend differences.
    attacks in semitones, rests, bass motion and harmony. Check adjacent
    bars and confirm the easy control stays playable. Fewer notes alone
    cannot establish that a passage is easier.
-3. Report revisions, fixture, command, backend and expected versus observed
-   results by measure. Separate measured differences from questions for a
-   pianist. Keep private scores, credentials and model logs out of the PR.
+3. Record the revisions and results by measure in the
+   [PR template](../../../.github/pull_request_template.md) verification
+   section. Separate measured differences from questions for a pianist.
 
 For example, with `two_measure_broken_arpeggio_score` the current reducer
 turns 32 separate attacks into eight C2-G2-E3 chords, a 16-semitone stretch

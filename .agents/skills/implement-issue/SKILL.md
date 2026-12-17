@@ -11,7 +11,7 @@ description: Use when asked to implement a GitHub issue in the piano simplifier 
 2. Turn each acceptance criterion into an observable result. Trace the
    affected public entry point and its tests. Choose checks from the
    [testing guide](../../../docs/TESTING.md#checks-by-change-type).
-   For bugs, reproduce on the base and make a focused regression fail there.
+   For bugs follow the [bug-fix steps](../../../docs/TESTING.md#bug-fixes).
 3. Implement the smallest cohesive change that meets those criteria.
    Reuse existing boundaries and fixtures. Check callers, compatibility,
    documentation and error paths. Follow the [project guide](../../../AGENTS.md)

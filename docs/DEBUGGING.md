@@ -116,6 +116,7 @@ duration, adds a rest or tries to reconstruct missing music.
 | Final output | `<stem>_analysis.json` | The harmony analysis of the source score | both\* |
 | Final output | `<stem>_simplified.musicxml` | The simplified score that was actually written | both |
 | Final output | `<stem>_simplification_report.json` | How much the LH actually changed (issue #47) | both |
+| Comparison | `runs_comparison.json` | Per-measure `planTexture` differences (`divergentMeasures`) plus pct changed and LH note delta for two runs. Empty `divergentMeasures` does not show the exports match | compare_runs |
 | Run-level | `run_summary.json` | One-glance index of the whole run (see below) | both |
 | Run-level | `piano_learning.log` | Full run log, including which backend ran | both |
 
