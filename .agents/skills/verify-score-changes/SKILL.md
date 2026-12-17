@@ -18,7 +18,8 @@ From the candidate root set `base` to the absolute path of the base checkout.
 This example uses the default music21 backend and one identical input.
 
 ```bash
-work=$(mktemp -d)
+work=$(mktemp -d) && (
+set -e
 PYTHONPATH=tests .venv/bin/python - "$work/input.musicxml" <<'PY'
 import sys
 from fixtures import two_measure_broken_arpeggio_score
@@ -30,9 +31,11 @@ PY
   generate_simplified_musicxml "$work/input.musicxml"
 .venv/bin/python main.py --out-dir "$work/diff" \
   compare_runs "$work/before" "$work/after"
+)
 ```
 
-Run the commands in order and stop at the first nonzero exit. In the failing
+Run both blocks in the same Bash session so `work` stays available.
+Each block stops at the first failure. In the failing
 run directory read `run_summary.json` (`outcome`, `stage`),
 `source_validation_report.json` and `piano_learning.log`, as described in the
 [debugging guide](../../../docs/DEBUGGING.md). A music21 run can publish its
@@ -50,10 +53,13 @@ and record backend differences.
    if a right-hand pitch, onset, duration or tie changed:
 
    ```bash
-   for out in before after; do
-     .venv/bin/python -c 'import sys; from src.piano_learning.utils.musicxml_rewriter import validate_musicxml_against_source as v; v(*sys.argv[1:])' \
-       "$work/input.musicxml" "$work/$out/input_simplified.musicxml"
-   done
+   (
+     set -e
+     for out in before after; do
+       .venv/bin/python -c 'import sys; from src.piano_learning.utils.musicxml_rewriter import validate_musicxml_against_source as v; v(*sys.argv[1:])' \
+         "$work/input.musicxml" "$work/$out/input_simplified.musicxml"
+     done
+   )
    ```
 
    Check meter, repeats and measure boundaries by hand, measure by measure,
