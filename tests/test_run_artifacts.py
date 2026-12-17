@@ -17,6 +17,7 @@ class ArtifactNamingTests(unittest.TestCase):
     def test_filename_for_each_role_is_stem_prefixed(self):
         # Every role produces a flat, stem-prefixed name in the output dir.
         expected = {
+            "source_candidate": "Song_candidate.musicxml",
             "prompt_system": "Song_prompt_system.txt",
             "prompt_user": "Song_prompt_user.txt",
             "prompt_compact_analysis": "Song_prompt_compact_analysis.json",
@@ -40,6 +41,9 @@ class ArtifactNamingTests(unittest.TestCase):
             set(run_artifacts.ARTIFACT_SPECS) | set(run_artifacts.RUN_LEVEL_ARTIFACTS),
             {
                 "source_validation",
+                "candidate_validation",
+                "source_repair",
+                "source_candidate",
                 "prompt_system",
                 "prompt_user",
                 "prompt_compact_analysis",

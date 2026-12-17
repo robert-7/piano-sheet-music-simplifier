@@ -1,0 +1,207 @@
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from zipfile import ZipFile
+
+from music21 import converter
+
+from src.piano_learning.utils.source_validation import check_source
+from src.piano_learning.utils.source_validation import MAX_FINDINGS
+from tests.source_fixtures import BASS
+from tests.source_fixtures import METER
+from tests.source_fixtures import score
+
+BEGIN = '<beam number="1">begin</beam>'
+LEAD = (
+    "<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><staff>1</staff>"
+    + BEGIN
+    + "</note>"
+)
+TONE = LEAD.replace("<note>", "<note><chord/>").replace(">C<", ">E<")
+END = LEAD.replace("begin", "end")
+BAR = (
+    '<measure number="7">'
+    + METER
+    + LEAD
+    + TONE
+    + END
+    + "<forward><duration>4</duration></forward>"
+    + BASS
+    + "</measure>"
+)
+
+
+class SourceRepairTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.source = self.root / "Song.musicxml"
+        self.source.write_text(score(BAR))
+        self.out = self.root / "review"
+        self.candidate = self.out / "Song_candidate.musicxml"
+
+    def run_cli(self, path, status=0, command="repair_musicxml"):
+        result = subprocess.run(
+            [sys.executable, "main.py", "--out-dir", str(self.out), command, str(path)],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, status, result.stderr)
+
+    def read(self, name):
+        return json.loads((self.out / name).read_text())
+
+    def test_duplicate(self):
+        original = self.source.read_bytes()
+        self.assertEqual(check_source(self.source)["ruleCounts"], {"duplicate_beam_start": 1})
+        self.assertFalse(self.candidate.exists())
+        self.run_cli(self.source)
+        self.assertEqual(self.source.read_bytes(), original)
+        expected = score(BAR.replace(TONE, TONE.replace(BEGIN, "")))
+        self.assertEqual(
+            ET.tostring(ET.parse(self.candidate).getroot()), ET.tostring(ET.fromstring(expected))
+        )
+        self.assertEqual(self.read("source_validation_report.json")["status"], "review")
+        self.assertEqual(self.read("candidate_validation_report.json")["status"], "passed")
+        log = self.read("source_repair.json")
+        (edit,) = log["edits"]
+        self.assertEqual((edit["measure"], edit["noteIndex"], edit["level"]), ("7", 2, "1"))
+        self.assertEqual((edit["before"], edit["after"]), ("begin", None))
+        self.assertTrue(edit["rationale"])
+        self.assertFalse(log["unresolved"])
+        summary = self.read("run_summary.json")
+        self.assertEqual(summary["outcome"], "success")
+        self.assertIn(
+            dict(role="source_repair", file="source_repair.json", exists=True), summary["artifacts"]
+        )
+        first = self.candidate
+        self.out = self.root / "second"
+        self.run_cli(first)
+        self.assertEqual(self.read("source_repair.json")["edits"], [])
+
+    def test_conflicting_or_incomplete_evidence_survives(self):
+        for index, chord in enumerate(
+            [
+                TONE.replace("begin", "end"),
+                TONE.replace('number="1"', 'number="2"'),
+                TONE.replace("<staff>1", "<staff>2"),
+                TONE.replace("<voice>1", "<voice>2"),
+                TONE.replace("<duration>1", "<duration>2"),
+                TONE.replace("<chord/>", "<grace/><chord/>"),
+                TONE.replace(BEGIN, BEGIN * 2),
+                TONE.replace(BEGIN, '<beam fan="accel">begin</beam>'),
+                TONE.replace("<duration>1</duration>", ""),
+                "<backup><duration>1</duration></backup>" + TONE,
+            ]
+        ):
+            with self.subTest(chord=chord):
+                self.out = self.root / str(index)
+                xml = score(BAR.replace(TONE, chord))
+                self.source.write_text(xml)
+                self.run_cli(self.source, 1)
+                log = self.read("source_repair.json")
+                self.assertEqual(log["edits"], [])
+                self.assertEqual(log["ruleCounts"]["uncertain_chord_beam"], 1)
+                self.assertIn("grace", log["unresolved"][0]["question"])
+                actual = ET.parse(self.out / "Song_candidate.musicxml").getroot()
+                self.assertEqual(ET.tostring(actual), ET.tostring(ET.fromstring(xml)))
+
+    def test_repair_does_not_clear_timing_errors_or_assume_silence(self):
+        clean = BAR.replace(TONE, TONE.replace(BEGIN, ""))
+        missing = clean.replace(BASS, "")
+        overfull = clean.replace("<duration>4", "<duration>5").replace(
+            "<backup><duration>6", "<backup><duration>7"
+        )
+        self.source.write_text(score(BAR + missing + overfull))
+        self.run_cli(self.source, 1)
+        self.assertEqual(self.read("run_summary.json")["outcome"], "failed")
+        log = self.read("source_repair.json")
+        self.assertEqual(len(log["edits"]), 1)
+        self.assertEqual(
+            [(f["measureIndex"], f["rule"]) for f in log["unresolved"]],
+            [(2, "missing_staff_events"), (3, "overfull_measure")],
+        )
+        self.assertIn("rest", log["unresolved"][0]["question"])
+        self.assertIn("grace", log["unresolved"][1]["question"])
+        self.assertEqual(
+            ET.tostring(ET.parse(self.candidate).getroot()),
+            ET.tostring(ET.fromstring(score(clean + missing + overfull))),
+        )
+
+    def test_uncertain_candidate_blocks_simplification(self):
+        self.source.write_text(score(BAR.replace(TONE, TONE.replace("begin", "continue"))))
+        self.run_cli(self.source, 1)
+        self.out = self.root / "simplify"
+        self.run_cli(self.candidate, 1, "generate_simplified_musicxml")
+        self.assertEqual(self.read("source_validation_report.json")["status"], "review")
+        self.assertFalse(list(self.out.glob("*_simplified.musicxml")))
+        self.assertFalse((self.out / "source_repair.json").exists())
+
+    def test_compressed_namespaced_input_and_multiple_levels(self):
+        path = self.source.with_suffix(".mxl")
+        xml = score(BAR.replace(BEGIN, '<beam>begin</beam><beam number="2">begin</beam>'))
+        with ZipFile(path, "w") as archive:
+            archive.writestr(
+                "META-INF/container.xml",
+                '<container><rootfiles><rootfile full-path="a.xml"/></rootfiles></container>',
+            )
+            archive.writestr("a.xml", xml.replace("<score-partwise>", '<score-partwise xmlns="urn:music">'))
+        original = path.read_bytes()
+        self.run_cli(path)
+        self.assertEqual(path.read_bytes(), original)
+        self.assertEqual(ET.parse(self.candidate).getroot().tag, "{urn:music}score-partwise")
+        self.assertEqual([edit["level"] for edit in self.read("source_repair.json")["edits"]], ["1", "2"])
+
+    def test_invalid_input_has_a_log_but_no_candidate(self):
+        self.source.write_text("<broken>")
+        self.run_cli(self.source, 1)
+        self.assertFalse(self.candidate.exists())
+        self.assertEqual(self.read("source_repair.json")["ruleCounts"], {"unreadable_source": 1})
+        self.assertEqual(
+            self.read("run_summary.json")["validation"]["report"], "source_validation_report.json"
+        )
+
+    def test_existing_candidate_cannot_overwrite_original_through_symlink(self):
+        self.out.mkdir()
+        self.candidate.symlink_to(self.source)
+        original = self.source.read_bytes()
+        self.run_cli(self.source, 1)
+        self.assertEqual(self.source.read_bytes(), original)
+
+    def test_all_edits_are_logged_even_when_validation_is_truncated(self):
+        self.source.write_text(score(BAR * (MAX_FINDINGS + 1)))
+        self.run_cli(self.source)
+        self.assertTrue(self.read("source_validation_report.json")["truncated"])
+        edits = self.read("source_repair.json")["edits"]
+        self.assertEqual(len(edits), MAX_FINDINGS + 1)
+        self.assertEqual(edits[-1]["measureIndex"], MAX_FINDINGS + 1)
+        self.assertEqual(check_source(self.candidate)["findingCount"], 0)
+
+    def test_approved_candidate_preserves_events_and_can_be_simplified(self):
+        bass = """<note><pitch><step>C</step><octave>3</octave></pitch>
+        <duration>1</duration><voice>5</voice><staff>2</staff></note>"""
+        bar = BAR.replace(BASS, "<backup><duration>6</duration></backup>" + bass * 6)
+        bar = bar.replace(
+            "<forward><duration>4</duration></forward>",
+            "<note><rest/><duration>4</duration><voice>1</voice><staff>1</staff></note>",
+        )
+        part_list = '<part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>'
+        self.source.write_text(score(bar).replace("<part ", part_list + "<part "))
+
+        def events(path):
+            return [
+                (part.id, n.offset, n.quarterLength, tuple(p.nameWithOctave for p in n.pitches))
+                for part in converter.parse(path).parts
+                for n in part.flatten().notesAndRests
+            ]
+
+        self.run_cli(self.source)
+        self.assertEqual(events(self.source), events(self.candidate))
+        self.out = self.root / "approved"
+        self.run_cli(self.candidate, 0, "generate_simplified_musicxml")
+        self.assertTrue((self.out / "Song_candidate_simplified.musicxml").exists())

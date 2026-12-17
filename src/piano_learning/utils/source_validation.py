@@ -20,6 +20,8 @@ from zipfile import BadZipFile
 from zipfile import ZipFile
 
 from src.piano_learning.utils import run_artifacts
+from src.piano_learning.utils.chord_beams import BeamPlan
+from src.piano_learning.utils.chord_beams import inspect_chord_beams
 
 MAX_SCORE_BYTES = 32 * 1024 * 1024
 MAX_MANIFEST_BYTES = 64 * 1024
@@ -90,7 +92,8 @@ def _read_xml(stream: _Reader, limit: int) -> ET.Element:
     data = stream.read(limit + 1)
     if len(data) > limit:
         raise ValueError(f"XML exceeds the {limit}-byte limit")
-    return ET.fromstring(data)
+    parser = ET.XMLParser(target=ET.TreeBuilder(insert_comments=True, insert_pis=True))
+    return ET.fromstring(data, parser=parser)
 
 
 def _read_score(path: Path) -> ET.Element:
@@ -108,10 +111,6 @@ def _read_score(path: Path) -> ET.Element:
     else:
         with path.open("rb") as score:
             root = _read_xml(score, MAX_SCORE_BYTES)
-    for element in root.iter():
-        element.tag = element.tag.rsplit("}", 1)[-1]
-    if root.tag != "score-partwise" or root.find("part/measure") is None:
-        raise ValueError("Expected a partwise MusicXML score with measures")
     return root
 
 
@@ -193,10 +192,12 @@ class _PartState:
                 self.meters = {0: meter}
 
 
-def _check_part(part: ET.Element, findings: _Findings) -> None:
+def _check_part(part: ET.Element, findings: _Findings, plan: BeamPlan | None) -> None:
     state = _PartState()
     for index, measure in enumerate(part.findall("measure"), 1):
         location = dict(part=part.get("id"), measure=measure.get("number"), measureIndex=index)
+        for finding in inspect_chord_beams(measure, location, plan):
+            findings.append(finding)
         try:
             _check_measure(measure, state, location, findings)
         except (ValueError, OverflowError, ZeroDivisionError) as exc:
@@ -316,14 +317,30 @@ def _check_end(
                 findings.append(dict(location, severity=REVIEW, rule="missing_staff_events", staff=staff))
 
 
-def check_source(path: Path) -> dict[str, Any]:
+def check_source(path: Path, *, beam_plan: BeamPlan | None = None) -> dict[str, Any]:
     """Inspect a score without writing artifacts or deciding whether a command can continue."""
     findings = _Findings()
     try:
-        parts = _read_score(path).findall("part")
+        root = _read_score(path)
+        # Use local names for validation, then restore namespaces for candidate output.
+        qualified = {}
+        if "}" in root.tag:
+            namespace = root.tag.rsplit("}", 1)[0] + "}"
+            for element in root.iter():
+                if isinstance(element.tag, str) and element.tag.startswith(namespace):
+                    if beam_plan is not None:
+                        qualified[element] = element.tag
+                    element.tag = element.tag.removeprefix(namespace)
+        if root.tag != "score-partwise" or root.find("part/measure") is None:
+            raise ValueError("Expected a partwise MusicXML score with measures")
+        parts = root.findall("part")
         _check_alignment(parts, findings)
         for part in parts:
-            _check_part(part, findings)
+            _check_part(part, findings, beam_plan)
+        if beam_plan is not None:
+            for element, tag in qualified.items():
+                element.tag = tag
+            beam_plan.root = root
     except (ET.ParseError, OSError, BadZipFile, LookupError, RuntimeError, zlib.error, EOFError) as exc:
         findings.aborted = True
         findings.append(dict(severity=ERROR, rule="unreadable_source", detail=str(exc)))

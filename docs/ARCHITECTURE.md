@@ -16,6 +16,10 @@ flowchart LR
     A1 -. preserve Audiveris export .-> RAW[Raw MusicXML copy]
     B --> V{Source validation}
     V -. findings .-> VR[Source validation report]
+    V -. repair_musicxml .-> RC[Candidate and repair log]
+    RC -- revalidate candidate --> RV{Candidate validation}
+    RV -- passed and selected by reviewer --> OK
+    RC -. repair summary .-> S
     V -- passed --> OK[Checked score]
 
     %% Analyze MusicXML

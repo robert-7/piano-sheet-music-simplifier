@@ -30,7 +30,11 @@ SCHEMA_VERSION = 1
 RUN_SUMMARY_FILENAME = "run_summary.json"
 SOURCE_VALIDATION_FILENAME = "source_validation_report.json"
 # Fixed run-level filenames ignore the input stem.
-RUN_LEVEL_ARTIFACTS = {"source_validation": SOURCE_VALIDATION_FILENAME}
+RUN_LEVEL_ARTIFACTS = {
+    "source_validation": SOURCE_VALIDATION_FILENAME,
+    "source_repair": "source_repair.json",
+    "candidate_validation": "candidate_validation_report.json",
+}
 
 # Artifact role -> (filename suffix, extension). A file is ``<stem>_<suffix>.<ext>``.
 # Roles are grouped by the debugging question they answer. The final-output roles
@@ -39,6 +43,7 @@ RUN_LEVEL_ARTIFACTS = {"source_validation": SOURCE_VALIDATION_FILENAME}
 # globs ``*_simplification_report.json``). Do not rename them without updating
 # those consumers -- the tests in ``test_run_artifacts.py`` guard against drift.
 ARTIFACT_SPECS: dict[str, tuple[str, str]] = {
+    "source_candidate": ("candidate", "musicxml"),
     # Prompt inputs -- what was sent to the model.
     "prompt_system": ("prompt_system", "txt"),
     "prompt_user": ("prompt_user", "txt"),

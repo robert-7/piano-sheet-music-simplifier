@@ -202,6 +202,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     pdf_parser.add_argument("--dpi", type=int, default=400, help="DPI for rasterization")
 
+    repair_parser = subparsers.add_parser(
+        "repair_musicxml", help="Write and validate a separate MusicXML candidate for review."
+    )
+    repair_parser.add_argument("musicxml_path", type=Path, help="Original MusicXML or MXL file")
+
     # --- Sub-parser for generate_analysis_of_musicxml ---
     analyze_parser = subparsers.add_parser(
         "generate_analysis_of_musicxml",
@@ -335,6 +340,11 @@ def main():
         from src.piano_learning.commands import convert_pdf_to_musicxml
 
         convert_pdf_to_musicxml.convert_pdf_to_musicxml(args.pdf_path, args.out_dir, args.rasterize, args.dpi)
+
+    elif args.command == "repair_musicxml":
+        from src.piano_learning.commands.repair_musicxml import repair_musicxml
+
+        repair_musicxml(args.musicxml_path, args.out_dir)
 
     elif args.command == "generate_analysis_of_musicxml":
         from src.piano_learning.commands import generate_analysis_of_musicxml
