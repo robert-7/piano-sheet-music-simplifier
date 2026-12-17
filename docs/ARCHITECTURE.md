@@ -18,7 +18,7 @@ flowchart LR
     V -. findings .-> VR[Source validation report]
     V -. repair_musicxml .-> RC[Candidate and repair log]
     RC -- revalidate candidate --> RV{Candidate validation}
-    RV -- passed and selected by reviewer --> OK
+    RV -- passed; reviewer supplies the candidate as new input --> A2
     RC -. repair summary .-> S
     V -- passed --> OK[Checked score]
 
@@ -88,6 +88,12 @@ Analysis, plan application and both simplifiers require a passing score. This
 prevents a missing staff from becoming an apparent rest or a timing error from
 reaching paid inference. Review the [source report](DEBUGGING.md#check-the-source-before-simplifying)
 and rerun with the corrected file.
+
+Secondary chord tones that repeat a beam start, or carry a beam the lead note does not
+support, also stop those commands for review. The opt-in `repair_musicxml` command removes
+only a duplicate start that the lead note proves. It never edits the input. It writes a
+separate candidate, revalidates it and records each edit and each unresolved question.
+A candidate re-enters the pipeline as ordinary input, so the normal gate checks it again.
 
 ## Hand (staff) detection and output validation
 

@@ -38,7 +38,7 @@ class SourceValidationError(ValueError):
     """The source needs correction or review before processing."""
 
 
-def _safe(value: str) -> str:
+def safe_label(value: str) -> str:
     """Keep XML labels and parser messages bounded and on one line."""
     return "".join(c if c.isprintable() else " " for c in value[:128])
 
@@ -61,7 +61,7 @@ class _Findings:
                 return
             # Preserve the first of both severities even if a lot of warnings came first.
             self.items.pop()
-        self.items.append({k: _safe(v) if isinstance(v, str) else v for k, v in finding.items()})
+        self.items.append({k: safe_label(v) if isinstance(v, str) else v for k, v in finding.items()})
 
     def report(self, path: Path) -> dict[str, Any]:
         total = self.counts.total()
@@ -318,7 +318,12 @@ def _check_end(
 
 
 def check_source(path: Path, *, beam_plan: BeamPlan | None = None) -> dict[str, Any]:
-    """Inspect a score without writing artifacts or deciding whether a command can continue."""
+    """Inspect a score without writing artifacts or deciding whether a command can continue.
+
+    Pass ``beam_plan`` only to prepare a repair. A complete scan fills its removals and sets
+    ``beam_plan.root`` to the parsed tree with namespaces restored. Callers must check
+    ``validationAborted`` first because an aborted scan leaves a partial plan.
+    """
     findings = _Findings()
     try:
         root = _read_score(path)
@@ -350,7 +355,7 @@ def check_source(path: Path, *, beam_plan: BeamPlan | None = None) -> dict[str, 
     return findings.report(path)
 
 
-def _diagnostic(data: dict[str, Any], report: Path) -> str:
+def diagnostic(data: dict[str, Any], report: Path) -> str:
     first = next(f for f in data["findings"] if f["severity"] == data["status"])
     fields = ("part", "measure", "measureIndex", "staff", "voice", "referenceMeasure")
     context = [f"{key} {first[key]}" for key in fields if first.get(key) is not None]
@@ -389,7 +394,7 @@ def validate_source(
     if data["status"] == PASSED:
         logger.info("Source validation passed. See %s", report)
         return
-    message = _diagnostic(data, report)
+    message = diagnostic(data, report)
     if stage == "conversion" and simplifier is None and not data["validationAborted"]:
         logger.warning("%s", message)
         return

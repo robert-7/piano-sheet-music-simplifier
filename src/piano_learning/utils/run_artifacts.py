@@ -43,6 +43,7 @@ RUN_LEVEL_ARTIFACTS = {
 # globs ``*_simplification_report.json``). Do not rename them without updating
 # those consumers -- the tests in ``test_run_artifacts.py`` guard against drift.
 ARTIFACT_SPECS: dict[str, tuple[str, str]] = {
+    # Repair -- the separate candidate that ``repair_musicxml`` offers for review.
     "source_candidate": ("candidate", "musicxml"),
     # Prompt inputs -- what was sent to the model.
     "prompt_system": ("prompt_system", "txt"),

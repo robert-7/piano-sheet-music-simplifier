@@ -15,6 +15,7 @@ from tests.source_fixtures import BASS
 from tests.source_fixtures import METER
 from tests.source_fixtures import score
 
+REPO_ROOT = Path(__file__).resolve().parents[1]
 BEGIN = '<beam number="1">begin</beam>'
 LEAD = (
     "<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><staff>1</staff>"
@@ -50,13 +51,15 @@ class SourceRepairTests(unittest.TestCase):
             [sys.executable, "main.py", "--out-dir", str(self.out), command, str(path)],
             capture_output=True,
             text=True,
+            cwd=REPO_ROOT,
         )
         self.assertEqual(result.returncode, status, result.stderr)
+        return result
 
     def read(self, name):
         return json.loads((self.out / name).read_text())
 
-    def test_duplicate(self):
+    def test_matching_duplicate_is_removed_in_a_separate_candidate(self):
         original = self.source.read_bytes()
         self.assertEqual(check_source(self.source)["ruleCounts"], {"duplicate_beam_start": 1})
         self.assertFalse(self.candidate.exists())
@@ -72,6 +75,7 @@ class SourceRepairTests(unittest.TestCase):
         (edit,) = log["edits"]
         self.assertEqual((edit["measure"], edit["noteIndex"], edit["level"]), ("7", 2, "1"))
         self.assertEqual((edit["before"], edit["after"]), ("begin", None))
+        self.assertEqual(edit["staff"], 1)
         self.assertTrue(edit["rationale"])
         self.assertFalse(log["unresolved"])
         summary = self.read("run_summary.json")
@@ -97,6 +101,12 @@ class SourceRepairTests(unittest.TestCase):
                 TONE.replace(BEGIN, '<beam fan="accel">begin</beam>'),
                 TONE.replace("<duration>1</duration>", ""),
                 "<backup><duration>1</duration></backup>" + TONE,
+                TONE.replace("<duration>1</duration>", "<duration>x</duration>"),
+                TONE.replace("<pitch><step>E</step><octave>4</octave></pitch>", "<rest/>"),
+                TONE.replace("<pitch>", "<unpitched><display-step>E</display-step><display-octave>4</display-octave></unpitched><pitch>"),
+                TONE.replace("</note>", "<type>quarter</type></note>"),
+                TONE.replace('number="1"', 'number="9"'),
+                TONE.replace(BEGIN, '<beam number="1">sideways</beam>'),
             ]
         ):
             with self.subTest(chord=chord):
@@ -107,7 +117,8 @@ class SourceRepairTests(unittest.TestCase):
                 log = self.read("source_repair.json")
                 self.assertEqual(log["edits"], [])
                 self.assertEqual(log["ruleCounts"]["uncertain_chord_beam"], 1)
-                self.assertIn("grace", log["unresolved"][0]["question"])
+                finding = next(f for f in log["unresolved"] if f["rule"] == "uncertain_chord_beam")
+                self.assertIn("grace", finding["question"])
                 actual = ET.parse(self.out / "Song_candidate.musicxml").getroot()
                 self.assertEqual(ET.tostring(actual), ET.tostring(ET.fromstring(xml)))
 
@@ -155,6 +166,8 @@ class SourceRepairTests(unittest.TestCase):
         self.run_cli(path)
         self.assertEqual(path.read_bytes(), original)
         self.assertEqual(ET.parse(self.candidate).getroot().tag, "{urn:music}score-partwise")
+        self.assertNotIn("ns0:", self.candidate.read_text())
+        self.assertEqual(check_source(self.candidate)["findingCount"], 0)
         self.assertEqual([edit["level"] for edit in self.read("source_repair.json")["edits"]], ["1", "2"])
 
     def test_invalid_input_has_a_log_but_no_candidate(self):
@@ -205,3 +218,81 @@ class SourceRepairTests(unittest.TestCase):
         self.out = self.root / "approved"
         self.run_cli(self.candidate, 0, "generate_simplified_musicxml")
         self.assertTrue((self.out / "Song_candidate_simplified.musicxml").exists())
+
+    def test_lead_without_matching_beam_is_not_evidence(self):
+        for index, lead in enumerate([LEAD.replace(BEGIN, ""), LEAD.replace('number="1"', 'number="2"')]):
+            with self.subTest(lead=lead):
+                self.out = self.root / f"lead{index}"
+                self.source.write_text(score(BAR.replace(LEAD, lead)))
+                self.run_cli(self.source, 1)
+                log = self.read("source_repair.json")
+                self.assertEqual(log["edits"], [])
+                self.assertEqual(log["ruleCounts"], {"uncertain_chord_beam": 1})
+
+    def test_clean_beamed_chord_needs_no_edit(self):
+        bar = BAR.replace(LEAD, END).replace(TONE, TONE.replace("begin", "end"))
+        self.source.write_text(score(bar))
+        self.assertEqual(check_source(self.source)["findingCount"], 0)
+        self.run_cli(self.source)
+        log = self.read("source_repair.json")
+        self.assertEqual((log["edits"], log["unresolved"]), ([], []))
+
+    def test_partly_matching_chord_repairs_only_the_matching_tone(self):
+        conflicting = TONE.replace(">E<", ">G<").replace("begin", "end")
+        self.source.write_text(score(BAR.replace(TONE, TONE + conflicting)))
+        self.run_cli(self.source, 1)
+        log = self.read("source_repair.json")
+        self.assertEqual([edit["noteIndex"] for edit in log["edits"]], [2])
+        self.assertEqual(log["ruleCounts"], {"uncertain_chord_beam": 1})
+
+    def test_edit_after_an_aborted_scan_is_never_applied(self):
+        broken = '<measure number="8"><attributes><divisions>0</divisions></attributes></measure>'
+        self.source.write_text(score(BAR + broken))
+        self.run_cli(self.source, 1)
+        log = self.read("source_repair.json")
+        self.assertEqual(log["edits"], [])
+        self.assertIsNone(log["candidate"])
+        self.assertFalse(self.candidate.exists())
+        self.assertEqual(log["ruleCounts"], {"duplicate_beam_start": 1, "invalid_musicxml": 1})
+        questions = {f["rule"]: f["question"] for f in log["unresolved"]}
+        self.assertNotIn("repair_musicxml", questions["duplicate_beam_start"])
+        self.assertNotIn("divisions", questions["invalid_musicxml"].replace("Which value", ""))
+
+    def test_every_existing_artifact_blocks_a_rerun_without_changes(self):
+        for name in [
+            "source_validation_report.json",
+            "candidate_validation_report.json",
+            "source_repair.json",
+            "run_summary.json",
+            "Song_candidate.musicxml",
+        ]:
+            with self.subTest(name=name):
+                self.out = self.root / name
+                self.out.mkdir()
+                (self.out / name).write_text("previous")
+                self.run_cli(self.source, 1)
+                self.assertEqual((self.out / name).read_text(), "previous")
+                written = {path.name for path in self.out.iterdir()} - {"piano_learning.log"}
+                self.assertEqual(written, {name})
+
+    def test_original_duplicate_blocks_simplification_and_stays_untouched(self):
+        original = self.source.read_bytes()
+        self.run_cli(self.source, 1, "generate_simplified_musicxml")
+        self.assertEqual(self.source.read_bytes(), original)
+        self.assertFalse(list(self.out.glob("*_simplified.musicxml")))
+        self.assertEqual(self.read("source_validation_report.json")["ruleCounts"], {"duplicate_beam_start": 1})
+
+    def test_edit_log_bounds_labels_taken_from_the_score(self):
+        self.source.write_text(score(BAR.replace('number="7"', 'number="%s"' % ("9" * 5000))))
+        self.run_cli(self.source)
+        (edit,) = self.read("source_repair.json")["edits"]
+        self.assertLessEqual(len(edit["measure"]), 128)
+        self.assertLess((self.out / "source_repair.json").stat().st_size, 2000)
+
+    def test_review_outcome_is_a_warning_with_the_first_finding_named(self):
+        self.source.write_text(score(BAR.replace(TONE, TONE.replace("begin", "end"))))
+        result = self.run_cli(self.source, 1)
+        output = result.stdout + result.stderr
+        self.assertIn("uncertain_chord_beam", output)
+        self.assertIn("measure 7", output)
+        self.assertNotIn("ERROR - Check", output)

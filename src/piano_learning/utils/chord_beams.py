@@ -8,6 +8,9 @@ from dataclasses import dataclass
 from dataclasses import field
 from typing import Any
 
+_BEAM_LEVELS = "12345678"
+_BEAM_VALUES = ("begin", "continue", "end", "forward hook", "backward hook")
+
 
 @dataclass
 class BeamPlan:
@@ -17,6 +20,7 @@ class BeamPlan:
     removals: list[tuple[ET.Element, ET.Element, dict[str, Any]]] = field(default_factory=list)
 
     def apply(self) -> list[dict[str, Any]]:
+        """Remove each planned beam from ``root`` in place and return one log entry per edit."""
         edits = []
         for note, beam, location in self.removals:
             note.remove(beam)
@@ -46,15 +50,21 @@ def _pitched(note: ET.Element) -> bool:
     )
 
 
+def _staff(note: ET.Element) -> int | str:
+    """Report the staff as a number, like the other rules, unless the text is not a plain integer."""
+    text = note.findtext("staff", "1").strip()
+    return int(text) if text.isascii() and text.isdecimal() else text
+
+
 def _levels(note: ET.Element) -> dict[str, ET.Element] | None:
     levels = {}
     for beam in note.findall("beam"):
         level = beam.get("number", "1")
-        if len(level) != 1 or level not in "12345678" or level in levels:
+        if len(level) != 1 or level not in _BEAM_LEVELS or level in levels:
             return None
         if len(beam) or beam.attrib.keys() - {"number"}:
             return None
-        if beam.text not in ("begin", "continue", "end", "forward hook", "backward hook"):
+        if beam.text not in _BEAM_VALUES:
             return None
         levels[level] = beam
     return levels
@@ -75,6 +85,11 @@ def _matches(lead: ET.Element, tone: ET.Element) -> bool:
 def inspect_chord_beams(
     measure: ET.Element, location: dict[str, Any], plan: BeamPlan | None
 ) -> Iterator[dict[str, Any]]:
+    """Yield review findings for one measure's chord beams.
+
+    When ``plan`` is given, every removable duplicate is also appended to ``plan.removals``
+    as the generator runs, so the plan is complete only after the generator is fully consumed.
+    """
     lead = None
     lead_levels = None
     note_index = 0
@@ -97,7 +112,7 @@ def inspect_chord_beams(
         context = dict(
             location,
             noteIndex=note_index,
-            staff=note.findtext("staff", "1"),
+            staff=_staff(note),
             voice=note.findtext("voice", "1"),
         )
         if (

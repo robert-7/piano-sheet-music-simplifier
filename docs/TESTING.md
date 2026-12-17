@@ -36,7 +36,7 @@ changes. Record the commands, results and skipped checks in the [PR template](..
 | --- | --- | --- |
 | Python package | `requirements.txt`, both isolated hook environments in `.pre-commit-config.yaml`, Docker build | `scripts/check_dependency_pins.py` and the `dependencies` workflow check the pins and the clean install. Follow [dependency updates](#dependency-updates) and exercise the affected command |
 | CLI or backend selection | `main.py`, command handlers, README examples | `test_main`, help output, a valid invocation and an invalid flag combination |
-| PDF recognition or input validation | Audiveris integration, `source_validation.py`, setup and debugging guides | `test_audiveris`, `test_convert_pdf_to_musicxml`, `test_source_validation`. Check a valid score and a blocked input |
+| PDF recognition or input validation | Audiveris integration, `source_validation.py`, setup and debugging guides | `test_audiveris`, `test_convert_pdf_to_musicxml`, `test_source_validation`, `test_source_repair`. Check a valid score and a blocked input |
 | Left-hand reduction or export | Reducer, rewriter, score utilities, reports | `test_generate_simplified_musicxml_using_music21`, `test_musicxml_roundtrip`, `test_pickup_handling`, `test_repeat_preservation` |
 | Plan schema or prompts | [Schema checklist](../.claude/skills/changing-the-plan-schema/SKILL.md), compact analysis, templates | `test_simplification_plan`, `test_generate_simplified_ai`, `test_musicxml_rewriter`. Inspect manual prompts and apply a saved plan |
 | Run artifacts or reports | `ARTIFACT_SPECS`, `run_summary.json` readers, `compare_runs`, `run_e2e.sh`, `scripts/smoke_pdf.py`, [artifact map](DEBUGGING.md) | `test_run_artifacts`, `test_simplification_report`, `test_compare_runs`, `test_smoke_pdf`. Open a prior run and a fresh run |
@@ -201,6 +201,10 @@ project's [reusable-fixtures convention](https://github.com/robert-7/piano-sheet
 - **Source validation** (`test_source_validation.py`) covers part alignment, pickups,
   staff-specific meter, chord voices, compressed input limits, bounded reports
   and CLI failure paths. PDF tests supply simulated Audiveris results.
+- **Source repair** (`test_source_repair.py`) runs the `repair_musicxml` command on small synthetic
+  scores. It checks the original bytes, the one removable beam start, a second pass with no edits,
+  each blocked ambiguity, bounded edit logs, refusal to reuse an output directory and that a
+  reviewed candidate simplifies.
 - **Truncated / partial model output** (`test_simplification_plan.py`) -- a model response containing
   a truncation marker (`TRUNCATED`, `[...continued`, a trailing ellipsis) is rejected before it ever
   reaches the rewriter. Regression for issue #81, where a legitimate ellipsis *inside* a JSON string
