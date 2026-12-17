@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import logging
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -221,3 +222,30 @@ def write_run_summary(out_dir: str | Path, summary: dict[str, Any]) -> Path:
         json.dump(summary, handle, ensure_ascii=False, indent=2)
     logger.info("📝 Run summary (%s): %s", path, summary_log_line(summary))
     return path
+
+
+@dataclass
+class RunProgress:
+    """Keep backend diagnostics in memory until the requested output is complete."""
+
+    pdf_path: Path | None = None
+    stage: str = "simplification"
+    export: str = "not_run"
+    render: str = "not_run"
+    summary: dict[str, Any] | None = None
+
+    def finish(self, out_dir: str | Path, error: BaseException | None = None) -> None:
+        """Publish a single final outcome, retaining earlier successful stages."""
+        if self.summary is None:
+            raise RuntimeError("Missing run summary")
+        if self.pdf_path is not None:
+            # input.path remains the recognized score for the PDF smoke test.
+            self.summary["pdfPath"] = str(self.pdf_path)
+        if error is not None:
+            self.summary.update(outcome="failed", stage=self.stage, error=f"{type(error).__name__}: {error}")
+            if self.stage == "export":
+                self.export = "failed"
+            elif self.stage == "render":
+                self.render = "failed"
+        self.summary.update(export=self.export, render=self.render)
+        write_run_summary(out_dir, self.summary)

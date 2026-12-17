@@ -65,6 +65,8 @@ class GenerateSimplifiedAiObservabilityTests(unittest.TestCase):
             validation = json.loads((out_dir / "Song_validation_report.json").read_text(encoding="utf-8"))
             self.assertEqual(validation["status"], "failed")
             self.assertIn("ValueError", validation["error"])
+            self.assertEqual(validation["planShape"], "failed")
+            self.assertEqual(validation["sourceTiming"], "not_run")
 
             # No plan or simplified score was produced.
             self.assertFalse((out_dir / "Song_simplification_plan.json").exists())
@@ -74,7 +76,9 @@ class GenerateSimplifiedAiObservabilityTests(unittest.TestCase):
             summary = json.loads((out_dir / "run_summary.json").read_text(encoding="utf-8"))
             self.assertEqual(summary["outcome"], "failed")
             self.assertEqual(summary["mode"], "responses_background")
-            self.assertEqual(summary["validation"]["status"], "failed")
+            self.assertEqual(summary["validation"], validation)
+            self.assertEqual(summary["stage"], "plan_shape")
+            self.assertEqual(summary["export"], "not_run")
             by_role = {entry["role"]: entry for entry in summary["artifacts"]}
             self.assertTrue(by_role["source_validation"]["exists"])
             self.assertTrue(by_role["model_output_raw"]["exists"])

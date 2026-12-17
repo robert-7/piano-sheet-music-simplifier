@@ -151,7 +151,9 @@ def reduce_left_hand_in_score_to_chords(
 
     return s
 
-def generate_simplified_musicxml_using_music21(musicxml_path: str, out_dir: str = ".") -> str | None:
+def generate_simplified_musicxml_using_music21(
+    musicxml_path: str, out_dir: str = ".", *, pdf_run: run_artifacts.RunProgress | None = None
+) -> str | None:
     """
     Parse MusicXML, simplify the left hand to block chords, and write a new MusicXML.
 
@@ -166,41 +168,59 @@ def generate_simplified_musicxml_using_music21(musicxml_path: str, out_dir: str 
     # Log the request characteristics for parity with the OpenAI path (issue #72).
     logger.info("music21 simplification request: mode=local, window=%s", window)
 
+    return _simplify(musicxml_path, out_dir, window, pdf_run=pdf_run)
+
+
+def _simplify(
+    musicxml_path: str, out_dir: str, window: Literal["beat", "measure"],
+    *, pdf_run: run_artifacts.RunProgress | None = None,
+) -> str:
+    run = pdf_run or run_artifacts.RunProgress()
+    failure = None
+    report_highlights = None
     try:
-        return _simplify(musicxml_path, out_dir, window)
-    except Exception as exc:
-        # The staged export means a failure here never replaces an earlier good output, so say so,
-        # and leave the same failed run_summary.json the OpenAI backend writes.
+        out_path = _export_simplified_score(musicxml_path, out_dir, window, run)
+        run.export = "passed"
+        # The comparison report is optional once the validated score is published.
+        try:
+            report = simplification_report.build_music21_report(musicxml_path, out_path)
+            simplification_report.write_report(report, out_dir, Path(musicxml_path).stem)
+            report_highlights = run_artifacts.report_highlights_from_report(report)
+            logger.info("Simplification report: %s", simplification_report.summary_line(report))
+        except Exception:
+            logger.exception("Failed to build simplification report for music21 output.")
+        return str(out_path)
+    except (Exception, KeyboardInterrupt) as exc:
+        failure = exc
         logger.error(
             "music21 simplification of %s failed (%s). No output written; any previous output is kept.",
             musicxml_path,
             exc,
         )
-        _write_failed_run_summary(musicxml_path, out_dir, window, exc)
         raise
+    finally:
+        try:
+            run.summary = run_artifacts.build_run_summary(
+                input_source="musicxml",
+                input_path=str(musicxml_path),
+                stem=Path(musicxml_path).stem,
+                simplifier="music21",
+                outcome="failed" if failure is not None else "success",
+                out_dir=out_dir,
+                mode="local",
+                request={"window": window},
+                report_highlights=report_highlights,
+                artifact_roles=["source_validation", "simplified_musicxml", "simplification_report"],
+            )
+            if pdf_run is None:
+                run.finish(out_dir, failure)
+        except Exception:
+            logger.exception("Failed to write run summary for music21 output.")
 
 
-def _write_failed_run_summary(musicxml_path: str, out_dir: str, window: str, error: Exception) -> None:
-    """Record a failed run; never let the bookkeeping mask the original error."""
-    try:
-        summary = run_artifacts.build_run_summary(
-            input_source="musicxml",
-            input_path=str(musicxml_path),
-            stem=Path(musicxml_path).stem,
-            simplifier="music21",
-            outcome="failed",
-            out_dir=out_dir,
-            mode="local",
-            request={"window": window},
-            error=f"{type(error).__name__}: {error}",
-            artifact_roles=["source_validation", "simplified_musicxml", "simplification_report"],
-        )
-        run_artifacts.write_run_summary(out_dir, summary)
-    except Exception:
-        logger.exception("Failed to write failed run summary for music21 output.")
-
-
-def _simplify(musicxml_path: str, out_dir: str, window: Literal["beat", "measure"]) -> str:
+def _export_simplified_score(
+    musicxml_path: str, out_dir: str, window: Literal["beat", "measure"], run: run_artifacts.RunProgress
+) -> Path:
     s = score_utils.load_score(musicxml_path)
 
     # Only the LH is rewritten. Its OMR voices are flattened first (see score_utils.dissolve_voices):
@@ -227,6 +247,7 @@ def _simplify(musicxml_path: str, out_dir: str, window: Literal["beat", "measure
     s_reduced.parts[lh_index].makeRests(fillGaps=True, inPlace=True)
     # Stage the export and verify it against the *original* source (not the in-memory copy, which
     # the reducer has already rewritten) before replacing any previous good file.
+    run.stage = "export"
     staged_path = out_path.with_name(f".{out_path.stem}.tmp{out_path.suffix}")
     try:
         score_utils.write_musicxml(s_reduced, staged_path)
@@ -237,33 +258,4 @@ def _simplify(musicxml_path: str, out_dir: str, window: Literal["beat", "measure
         staged_path.unlink(missing_ok=True)
     logger.info(f"Wrote simplified MusicXML to {out_path} using music21.")
 
-    # Emit a simplification report so this path is comparable to the OpenAI path
-    # (issue #47). Never let a reporting failure break the actual output.
-    report_highlights = None
-    try:
-        report = simplification_report.build_music21_report(musicxml_path, out_path)
-        simplification_report.write_report(report, out_dir, basename)
-        report_highlights = run_artifacts.report_highlights_from_report(report)
-        logger.info("Simplification report: %s", simplification_report.summary_line(report))
-    except Exception:
-        logger.exception("Failed to build simplification report for music21 output.")
-
-    # Always leave a run summary so every run directory is self-describing.
-    try:
-        summary = run_artifacts.build_run_summary(
-            input_source="musicxml",
-            input_path=str(musicxml_path),
-            stem=basename,
-            simplifier="music21",
-            outcome="success",
-            out_dir=out_dir,
-            mode="local",
-            request={"window": window},
-            report_highlights=report_highlights,
-            artifact_roles=["source_validation", "simplified_musicxml", "simplification_report"],
-        )
-        run_artifacts.write_run_summary(out_dir, summary)
-    except Exception:
-        logger.exception("Failed to write run summary for music21 output.")
-
-    return str(out_path)
+    return out_path

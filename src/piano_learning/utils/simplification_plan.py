@@ -208,20 +208,29 @@ def validate_plan(
             raise ValueError(f"Simplification plan references non-source measures: {extra}.")
 
     if measure_durations_by_number is not None:
-        for measure in normalized_measures:
-            duration = measure_durations_by_number.get(measure["number"])
-            if duration is not None:
-                _validate_measure_timing(
-                    measure,
-                    measure_duration=float(duration),
-                    require_full_measure_coverage=require_full_measure_coverage,
-                )
+        validate_plan_timing(normalized_measures, measure_durations_by_number, require_full_measure_coverage)
 
     normalized = copy.deepcopy(plan)
     normalized["schemaVersion"] = PLAN_SCHEMA_VERSION
     normalized["scope"] = PLAN_SCOPE
     normalized["measures"] = sorted(normalized_measures, key=lambda item: item["number"])
     return normalized
+
+
+def validate_plan_timing(
+    measures: list[dict[str, Any]],
+    measure_durations_by_number: dict[int, float],
+    require_full_measure_coverage: bool = True,
+) -> None:
+    """Check normalized events against the supplied source measure durations."""
+    for measure in measures:
+        duration = measure_durations_by_number.get(measure["number"])
+        if duration is not None:
+            _validate_measure_timing(
+                measure,
+                measure_duration=float(duration),
+                require_full_measure_coverage=require_full_measure_coverage,
+            )
 
 
 def _validate_measure(measure: Any) -> dict[str, Any]:

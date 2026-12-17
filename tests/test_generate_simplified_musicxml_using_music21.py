@@ -267,6 +267,10 @@ class StagedOutputTests(unittest.TestCase):
             self.assertEqual(final_path.read_text(), "previous good output")
             self.assertEqual([p.name for p in final_path.parent.glob(".*tmp*")], [])
 
+            summary = json.loads((out_dir / run_artifacts.RUN_SUMMARY_FILENAME).read_text())
+            self.assertEqual(summary["outcome"], "failed")
+            self.assertEqual(summary["export"], "failed")
+
     def test_ambiguous_hands_warn_once_per_run_and_are_recorded(self):
         # Identical registers and clefs: the hands can only be guessed.
         score = stream.Score()

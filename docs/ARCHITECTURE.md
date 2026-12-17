@@ -24,7 +24,9 @@ flowchart LR
     %% Simplify MusicXML
     OK -- generate_simplified_musicxml --> P[LH Simplification Plan JSON]
     C -. "compact analysis + prescriptiveLH recommendations" .- P
-    P -- deterministic rewrite --> D[Simplified MusicXML]
+    P -- shape and source timing --> T[Validated plan]
+    T -- rewrite and verify export --> D[Simplified MusicXML]
+    OK -- music21 reduction and verified export --> D
 
     %% Instrumentation: compare source LH vs plan/simplified LH
     B -. source LH .-> R[Simplification Report JSON]
@@ -32,7 +34,9 @@ flowchart LR
     D -. simplified LH .-> R
 
     %% Observability: per-run index of what was sent, returned, and written
-    D -. run characteristics + outcome .-> S[Run Summary JSON]
+    D -. export outcome .-> S[Run Summary JSON]
+    E -. render outcome .-> S
+    T -. plan validation .-> S
     R -. highlights .-> S
 
     %% Render to PDF
@@ -125,8 +129,12 @@ keeps its voices untouched. Repeat, meter and bar-duration checks are tracked se
 
 The OpenAI backend requests a JSON left-hand plan. The model never emits MusicXML.
 `validate_plan` in `simplification_plan.py` checks the plan, including that measures
-marked `preserve` contain no events. `musicxml_rewriter.py` applies the validated plan
-locally, preserving the right hand and score structure.
+marked `preserve` contain no events. The OpenAI command checks the normalized
+events against the source grid with `validate_plan_timing` before publishing a
+plan. The rewriter repeats both checks for callers that supply their own plans.
+Both backends verify the staged MusicXML against the original before replacing
+the destination. For PDF jobs, the CLI holds the backend summary in memory
+until rendering succeeds or a stage fails.
 
 ## Instrumentation
 

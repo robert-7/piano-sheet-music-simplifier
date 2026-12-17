@@ -29,6 +29,8 @@ def generate_simplified_musicxml(
     musicxml_path: str,
     out_dir: Path,
     use_agent: bool = False,
+    *,
+    pdf_run: run_artifacts.RunProgress | None = None,
 ) -> Path:
     """
     Generates a simplified MusicXML file from an OpenAI-produced LH plan.
@@ -78,14 +80,15 @@ def generate_simplified_musicxml(
         "simplification_report",
     ]
 
-    outcome = "failed"
-    error_message: str | None = None
+    run = pdf_run or run_artifacts.RunProgress()
+    failure = None
     validation_state: dict[str, object] | None = None
     report_highlights: dict[str, object] | None = None
 
     _require_out_dir(out_dir)
     validate_source(p, out_dir, "openai", mode=mode, model=model)
     try:
+        run.stage = "analysis"
         analysis = generate_analysis_of_musicxml.build_analysis_bundle(musicxml_path)
         measure_grid = musicxml_rewriter.get_measure_grid(musicxml_path)
         source_measure_numbers = [entry["number"] for entry in measure_grid]
@@ -125,6 +128,7 @@ def generate_simplified_musicxml(
         run_artifacts.write_artifact(out_dir, stem, "prompt_system", system_prompt)
         run_artifacts.write_artifact(out_dir, stem, "prompt_user", query)
 
+        run.stage = "model"
         if use_agent:
             output_text, reasoning = openai_utils.run_openai_response_with_agent(
                 timeout=timeout,
@@ -153,22 +157,32 @@ def generate_simplified_musicxml(
         run_artifacts.write_artifact(out_dir, stem, "model_output_raw", output_text)
         run_artifacts.write_artifact(out_dir, stem, "model_reasoning", reasoning)
 
-        # Extract + validate, recording the outcome as a validation report either way.
+        run.stage = "plan_shape"
+        validation_state = {"status": "failed", "error": None, "planShape": "failed", "sourceTiming": "not_run"}
         try:
-            raw_plan = simplification_plan.extract_plan_json(output_text)
             plan = simplification_plan.validate_plan(
-                raw_plan,
+                simplification_plan.extract_plan_json(output_text),
                 source_measure_numbers=source_measure_numbers,
                 require_all_measures=True,
             )
-        except Exception as validation_exc:
-            validation_state = {"status": "failed", "error": f"{type(validation_exc).__name__}: {validation_exc}"}
-            run_artifacts.write_artifact(out_dir, stem, "validation_report", validation_state)
+            validation_state.update(planShape="passed", sourceTiming="failed")
+            run.stage = "source_timing"
+            simplification_plan.validate_plan_timing(
+                plan["measures"], {entry["number"]: float(entry["duration"]) for entry in measure_grid}
+            )
+            validation_state.update(status="passed", sourceTiming="passed")
+        except Exception as exc:
+            validation_state["error"] = f"{type(exc).__name__}: {exc}"
+            try:
+                run_artifacts.write_artifact(out_dir, stem, "validation_report", validation_state)
+            except OSError:
+                logger.exception("Failed to save plan diagnostics.")
             raise
-        validation_state = {"status": "passed", "error": None}
+
+        run.stage = "plan_output"
         run_artifacts.write_artifact(out_dir, stem, "validation_report", validation_state)
         run_artifacts.write_artifact(out_dir, stem, "plan", plan)
-
+        run.stage = "export"
         musicxml_output_path = run_artifacts.artifact_path(out_dir, stem, "simplified_musicxml")
         musicxml_rewriter.write_simplified_musicxml_from_plan(
             musicxml_path,
@@ -176,6 +190,8 @@ def generate_simplified_musicxml(
             musicxml_output_path,
         )
 
+        run.export = "passed"
+        run.stage = "report"
         # Make "nearly unmodified" output visible (issue #47): quantify how much
         # actually changed and warn loudly when a run barely touched the source.
         report = simplification_report.build_simplification_report(musicxml_path, plan)
@@ -191,37 +207,37 @@ def generate_simplified_musicxml(
         else:
             logger.info("Simplification report: %s", simplification_report.summary_line(report))
 
-        outcome = "success"
         return musicxml_output_path
 
-    except Exception as exc:
+    except (Exception, KeyboardInterrupt) as exc:
         # Do not swallow failures into a silent None: a validation/parse/API
         # error is indistinguishable from "the model returned an unmodified
         # plan" if it disappears here. Log the full traceback for context and
         # re-raise so the caller (and the CLI process) fails loudly.
-        error_message = f"{type(exc).__name__}: {exc}"
-        logger.exception("Failed to generate simplified MusicXML from OpenAI plan.")
+        failure = exc
+        if pdf_run is None:
+            logger.exception("Failed to generate simplified MusicXML from OpenAI plan.")
         raise
     finally:
         # Always leave a run summary -- especially on failure, where it is the
         # index to what was sent, what came back, and what failed validation.
         try:
-            summary = run_artifacts.build_run_summary(
+            run.summary = run_artifacts.build_run_summary(
                 input_source="musicxml",
                 input_path=str(musicxml_path),
                 stem=stem,
                 simplifier="openai",
-                outcome=outcome,
+                outcome="failed" if failure is not None else "success",
                 out_dir=out_dir,
                 mode=mode,
                 model=model,
                 request=request_settings,
                 validation=validation_state,
                 report_highlights=report_highlights,
-                error=error_message,
                 artifact_roles=artifact_roles,
             )
-            run_artifacts.write_run_summary(out_dir, summary)
+            if pdf_run is None:
+                run.finish(out_dir, failure)
         except Exception:
             logger.exception("Failed to write run summary.")
 
