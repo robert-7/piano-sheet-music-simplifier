@@ -1,7 +1,7 @@
 Jinja2==3.1.6
-music21==10.5.0
-openai-agents==0.21.1
-opencv-python-headless==5.0.0.93
-pdf2image==1.17.0
-pypdf==6.16.1
-python-dotenv==1.2.3
+music21==10.5.2
+openai-agents==0.27.0
+opencv-python-headless==5.1.0.95
+pdf2image==1.17.1
+pypdf==7.4.0
+python-dotenv==1.2.4

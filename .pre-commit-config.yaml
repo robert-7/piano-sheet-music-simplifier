@@ -96,13 +96,13 @@ repos:
         files: ^src/.*\.py$
         additional_dependencies:
           - pyright==1.1.411
-          - music21==10.5.0
-          - openai-agents==0.21.1
-          - python-dotenv==1.2.3
+          - music21==10.5.2
+          - openai-agents==0.27.0
+          - python-dotenv==1.2.4
           - Jinja2==3.1.6
-          - pdf2image==1.17.0
-          - pypdf==6.16.1
-          - opencv-python-headless==5.0.0.93
+          - pdf2image==1.17.1
+          - pypdf==7.4.0
+          - opencv-python-headless==5.1.0.95
 
       # Run the unit test suite. Uses an isolated env (language: python) so it
       # works in CI without the workflow installing requirements.txt.
@@ -112,13 +112,13 @@ repos:
         language: python
         # Runtime pins must match requirements.txt (see dependency-pins above).
         additional_dependencies:
-          - music21==10.5.0
-          - openai-agents==0.21.1
-          - python-dotenv==1.2.3
+          - music21==10.5.2
+          - openai-agents==0.27.0
+          - python-dotenv==1.2.4
           - Jinja2==3.1.6
-          - pdf2image==1.17.0
-          - pypdf==6.16.1
-          - opencv-python-headless==5.0.0.93
+          - pdf2image==1.17.1
+          - pypdf==7.4.0
+          - opencv-python-headless==5.1.0.95
         pass_filenames: false
         # The Docker packaging files are covered by tests/test_docker_packaging.py.
         # Dependency files also trigger it, so a requirements-only PR still builds
