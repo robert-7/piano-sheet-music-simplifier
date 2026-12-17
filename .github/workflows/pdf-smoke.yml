@@ -47,9 +47,9 @@ concurrency:
 jobs:
   smoke:
     runs-on: ubuntu-latest
-    # A cold run takes about 3 minutes. The build (about 3), LilyPond (2) and pipeline (10)
-    # limits sum to 15, so leave headroom for the artifact upload.
-    timeout-minutes: 20
+    # Allow for the build (~3 min), LilyPond (2), direct pipeline (10), rasterized
+    # conversion (3) and diagnostic upload.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
         with:

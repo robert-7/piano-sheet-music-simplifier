@@ -110,7 +110,7 @@ metadata can vary).
 | Package | Used for | Also verify |
 | --- | --- | --- |
 | `music21` | Parsing, reducing and exporting every score | `test_musicxml_roundtrip`, `test_pickup_handling`, `test_repeat_preservation`, `test_generate_simplified_musicxml_using_music21`. Run one real MusicXML through `generate_simplified_musicxml` before and after. Compare right-hand pitches, onsets and durations, meter, repeats and bar lengths, and check the left hand in the changed measures |
-| `pdf2image`, `opencv-python-headless` | Page rasterization for recognition (`--rasterize`) | The unit tests (`test_convert_pdf_to_musicxml`, `test_audiveris`) mock the rasterizer, so nothing automatic exercises these two. Run one PDF with `convert_pdf_to_musicxml --rasterize` (needs Audiveris and poppler) and confirm the page images and MusicXML are produced |
+| `pdf2image`, `opencv-python-headless` | Page rasterization for recognition (`--rasterize`) | Run the [PDF smoke test](#end-to-end-checks) for real Poppler and OpenCV coverage. Use `test_smoke_pdf` for the page and recognition checks |
 | `pypdf` | Recovering title, composer and tempo from the PDF | `test_metadata_utils`. Run one PDF and confirm the title in the MusicXML |
 | `openai-agents` (and the `openai` it brings) | The AI backend and the experimental agent path | `test_generate_simplified_ai`, `test_openai_utils`. Run `--simplifier openai --manual` and inspect the rendered prompts. With an API key, apply one live plan |
 | `Jinja2` | Rendering the prompt templates | The `--manual` prompt render above |
@@ -131,16 +131,24 @@ scripts/smoke_pdf.sh
 
 The script builds the checkout and runs that image with networking disabled.
 LilyPond engraves the original four-bar [exercise](../tests/data/pdf_smoke.ly)
-as a PDF. The public `generate_simplified_pdf` command runs Audiveris, local
+as `exercise.pdf`. In `direct/`, the public `generate_simplified_pdf` command runs Audiveris, local
 music21 simplification and the default MuseScore renderer. The check reparses
 both the simplified score and the MusicXML music21 passes to MuseScore.
 Expect four bars in order, 16 unchanged right-hand notes and 32 left-hand
 eighth notes reduced to 16 two-note quarter chords, plus a readable PDF.
 
+The same container then runs `convert_pdf_to_musicxml exercise.pdf --rasterize --dpi 300`
+in a separate output directory, `rasterized/`. This resolution is specific to the
+exercise. The CLI default remains 400 DPI. Check `rasterized/images/page-001.png`
+for a single channel containing only black and white after OpenCV preprocessing.
+The smoke test requires one page export, a passing `source_validation_report.json`
+for that export and the same four bars, 16 melody notes and 32 bass eighths as
+the direct input. Only the direct run simplifies and renders the score.
+
 Each run prints a fresh `user/output/pdf-smoke.*` directory, which is yours to
 delete (`rm -rf user/output/pdf-smoke.*`). The container runs as your user, as
 in Compose, so the files are not root-owned. On failure, start with `smoke.log`,
-then check `audiveris.log` and `piano_learning.log`.
+then check `audiveris.log` and `piano_learning.log` in the failing stage's directory.
 For a PDF job, `run_summary.json` is written after rendering, so `outcome`
 `success` means the PDF was produced and `render` records that stage. The
 separate PDF smoke workflow saves the synthetic directory for seven days on

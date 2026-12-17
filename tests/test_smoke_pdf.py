@@ -6,16 +6,19 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from music21 import chord
 from music21 import clef
 from music21 import meter
 from music21 import note
 from music21 import stream
+from PIL import Image
 from pypdf import PdfWriter
 from pypdf.errors import PdfReadError
 
 from scripts import smoke_pdf
+from src.piano_learning.utils import image_utils
 from src.piano_learning.utils import run_artifacts
 from src.piano_learning.utils.score_utils import SoundingEvent
 
@@ -147,6 +150,18 @@ class WrapperTests(unittest.TestCase):
         for option in ("-v", "-e", "--env", "--volume"):
             self.assertNotIn(option, run)
 
+    def test_direct_success_cannot_mask_a_missing_rasterized_page(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(smoke_pdf, "verify") as direct, \
+                mock.patch.object(subprocess, "run") as run:
+            out = Path(tmp)
+            with self.assertRaisesRegex(FileNotFoundError, "page-001"):
+                smoke_pdf.run(out)
+            direct.assert_called_once_with(out / "direct")
+            self.assertEqual(run.call_args.args[0][2:], [
+                "--out-dir", str(out / "rasterized"), "convert_pdf_to_musicxml",
+                str(out / "exercise.pdf"), "--rasterize", "--dpi", "300",
+            ])
+
     def test_wrapper_works_when_the_checkout_path_contains_a_space(self):
         root = self.checkout("ok", parent="with space")
         self.assertEqual(0, self.run_wrapper(root).returncode)
@@ -218,6 +233,68 @@ class ValidationTests(unittest.TestCase):
                 path = write(exercise_score(**bars), self.tmp / f"{name.replace(' ', '_')}.musicxml")
                 with self.assertRaisesRegex(ValueError, "expected bars 1-4 in order"):
                     smoke_pdf.read_hands(path)
+
+
+class RasterizedTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.out = Path(tmp.name) / "rasterized"
+        self.page = self.out / "images" / "page-001.png"
+        self.page.parent.mkdir(parents=True)
+        image = Image.new("L", (40, 40), 255)
+        image.putpixel((20, 20), 0)
+        image.save(self.page)
+        self.source = write(exercise_score(), self.out / "page-001.musicxml")
+        self.report = self.out / run_artifacts.SOURCE_VALIDATION_FILENAME
+        self.report.write_text(json.dumps({"source": str(self.source), "status": "passed"}))
+
+    def test_raw_rgb_page_only_passes_after_preprocessing(self):
+        with Image.open(self.page) as image:
+            image.convert("RGB").save(self.page)
+        with self.assertRaisesRegex(ValueError, "single-channel"):
+            smoke_pdf.verify_rasterized(self.out)
+        image_utils.preprocess_images_inplace([self.page])
+        smoke_pdf.verify_rasterized(self.out)
+
+    def test_missing_or_corrupt_page_fails_even_with_correct_musicxml(self):
+        self.page.unlink()
+        with self.assertRaises(FileNotFoundError):
+            smoke_pdf.verify_rasterized(self.out)
+        self.page.write_bytes(b"invalid")
+        with self.assertRaises(OSError):
+            smoke_pdf.verify_rasterized(self.out)
+
+    def test_blank_or_unthresholded_grayscale_page_fails(self):
+        for shade in (0, 255, 128):
+            with self.subTest(shade):
+                image = Image.new("L", (3, 1), shade)
+                if shade == 128:
+                    image.putdata([0, 128, 255])
+                image.save(self.page)
+                with self.assertRaisesRegex(ValueError, "black and white"):
+                    smoke_pdf.verify_rasterized(self.out)
+
+    def test_extra_export_or_direct_pdf_fallback_fails(self):
+        shutil.copy(self.source, self.out / "exercise.xml")
+        with self.assertRaisesRegex(ValueError, "one MusicXML"):
+            smoke_pdf.verify_rasterized(self.out)
+        self.source.unlink()
+        with self.assertRaisesRegex(ValueError, "one MusicXML"):
+            smoke_pdf.verify_rasterized(self.out)
+
+    def test_failed_or_unrelated_validation_fails(self):
+        self.report.write_text(json.dumps({"source": str(self.source), "status": "review"}))
+        with self.assertRaisesRegex(ValueError, "validation failed"):
+            smoke_pdf.verify_rasterized(self.out)
+        self.report.write_text(json.dumps({"source": str(self.out.parent / "direct/exercise.xml"), "status": "passed"}))
+        with self.assertRaisesRegex(ValueError, "Expected validation"):
+            smoke_pdf.verify_rasterized(self.out)
+
+    def test_passing_report_cannot_hide_incorrect_recognition(self):
+        write(exercise_score(chords=True), self.source)
+        with self.assertRaisesRegex(ValueError, "alternating LH eighths"):
+            smoke_pdf.verify_rasterized(self.out)
 
 
 class VerifyTests(unittest.TestCase):
