@@ -1,8 +1,10 @@
 import logging
 import shutil
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from music21 import environment
+from pypdf import PdfReader
 
 from src.piano_learning.utils import build_utils
 from src.piano_learning.utils import score_utils
@@ -31,6 +33,7 @@ def _detect_musescore() -> str | None:
     logger.warning("Could not find musescore executable.")
     return None
 
+
 def convert_musicxml_to_pdf(musicxml_path: str, out_dir: Path, overwrite: bool = False) -> Path:
     """
     Render a MusicXML/MXL file to PDF with MuseScore.
@@ -56,7 +59,20 @@ def convert_musicxml_to_pdf(musicxml_path: str, out_dir: Path, overwrite: bool =
     if build_utils.needs_build(src, dst, overwrite=overwrite):
         logger.info(f"Converting {src} to {dst} with MuseScore...")
         score = score_utils.load_score(str(src))
-        score.write("musicxml.pdf", fp=str(dst))
+        # A renderer can exit successfully without writing anything. Use a fresh
+        # directory on the destination filesystem so only this run can supply the PDF.
+        with TemporaryDirectory(dir=out_dir) as staging:
+            staged = Path(staging) / dst.name
+            score.write("musicxml.pdf", fp=str(staged))
+            if not staged.is_file() or not staged.stat().st_size:
+                raise RuntimeError(f"MuseScore produced no PDF for {src}.")
+            with staged.open("rb") as stream:
+                if not PdfReader(stream, strict=True).pages:
+                    raise RuntimeError(f"MuseScore produced a PDF with no pages for {src}.")
+
+            # Keep music21's renderer input available for diagnostics and the PDF smoke test.
+            staged.with_suffix(".musicxml").replace(dst.with_suffix(".musicxml"))
+            staged.replace(dst)
     else:
         logger.info(f"Skipping {dst}, already up to date.")
 

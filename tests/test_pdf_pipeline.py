@@ -6,6 +6,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from music21.converter import museScore
+from pypdf import PdfWriter
+
 import main
 from src.piano_learning.commands import convert_musicxml_to_pdf
 from src.piano_learning.commands import convert_pdf_to_musicxml
@@ -148,6 +151,64 @@ class PdfPipelineTests(unittest.TestCase):
         self.assertEqual(summary["render"], "not_run")
         self.assertEqual(self.xml.read_bytes(), b"previous score")
         render.assert_not_called()
+
+    def run_with_renderer(self, renderer, *, success=False):
+        # Exercise music21's real intermediate MusicXML export without changing user settings.
+        backend = convert_musicxml_to_pdf.musescore
+        with (
+            mock.patch.object(backend, "_detect_musescore", return_value=sys.executable),
+            mock.patch.object(backend.environment, "UserSettings"),
+            mock.patch.object(museScore, "runThroughMuseScore", side_effect=renderer) as render,
+        ):
+            summary = self.run_cli(success=success)
+        render.assert_called_once()
+        return summary
+
+    def test_no_output_cannot_reuse_a_previous_pdf(self):
+        self.out.mkdir()
+        writer = PdfWriter()
+        writer.add_blank_page(width=600, height=800)
+        writer.write(self.pdf)
+        previous = self.pdf.read_bytes()
+        summary = self.run_with_renderer(lambda xml, *args, **kwargs: xml.with_suffix(".pdf"))
+        self.assertEqual(summary["stage"], "render")
+        self.assertEqual(summary["render"], "failed")
+        self.assertEqual(summary["export"], "passed")
+        self.assertEqual(self.pdf.read_bytes(), previous)
+        musicxml_rewriter.validate_musicxml_against_source(self.source, self.xml)
+
+    def test_invalid_render_preserves_previous_pdf_and_renderer_input(self):
+        self.out.mkdir()
+        self.pdf.write_bytes(b"previous PDF")
+        sidecar = self.pdf.with_suffix(".musicxml")
+        sidecar.write_bytes(b"previous renderer input")
+
+        def render(xml, *args, **kwargs):
+            pdf = xml.with_suffix(".pdf")
+            pdf.write_bytes(b"%PDF-1.4 truncated")
+            return pdf
+
+        summary = self.run_with_renderer(render)
+        self.assertEqual(summary["render"], "failed")
+        self.assertEqual(self.pdf.read_bytes(), b"previous PDF")
+        self.assertEqual(sidecar.read_bytes(), b"previous renderer input")
+
+    def test_valid_render_replaces_pdf_and_publishes_renderer_input(self):
+        self.out.mkdir()
+        self.pdf.write_bytes(b"previous PDF")
+
+        def render(xml, *args, **kwargs):
+            pdf = xml.with_suffix(".pdf")
+            writer = PdfWriter()
+            writer.add_blank_page(width=600, height=800)
+            writer.write(pdf)
+            return pdf
+
+        summary = self.run_with_renderer(render, success=True)
+        self.assertEqual(summary["render"], "passed")
+        self.assertTrue(self.pdf.read_bytes().startswith(b"%PDF-"))
+        musicxml_rewriter.validate_musicxml_against_source(self.source, self.pdf.with_suffix(".musicxml"))
+        self.assertFalse(any(path.is_dir() for path in self.out.iterdir()))
 
     def test_render_failure_retains_validated_score_and_highlights(self):
         with mock.patch.object(convert_musicxml_to_pdf.musescore, "convert_musicxml_to_pdf",

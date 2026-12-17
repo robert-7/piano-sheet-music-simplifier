@@ -104,10 +104,13 @@ pinned in `run_artifacts.ARTIFACT_SPECS` and guarded by
 
 ## `run_summary.json`
 
-Read `outcome` for the result of the requested command. Fields that only apply to
-the OpenAI path (`request`, `validation`) are omitted for the music21 backend. A PDF job
-removes the previous `run_summary.json` before it starts and writes the new one after
-rendering, so a killed run leaves no summary rather than a stale one. A PDF job exits nonzero
+Read `outcome` for the result of the requested command. The `request` field
+records the local reduction window or OpenAI request settings. When source
+validation blocks either backend, `validation` summarizes the source findings.
+For an OpenAI plan, it records the plan checks instead.
+
+A PDF job removes the previous `run_summary.json` before it starts. It writes
+the new summary after rendering or when a stage fails. The command exits nonzero
 on failure and logs the original path, failed `stage` and traceback in
 `piano_learning.log`. After recognition, `input.path` points to the score used
 by the simplifier and `pdfPath` records the original PDF.
@@ -118,8 +121,10 @@ by the simplifier and `pdfPath` records the original PDF.
   `source_timing`, with shape passed, timing failed and no new validated plan.
 * `export` covers writing, checking and publishing the simplified MusicXML.
   A plan can pass even if the exported score fails verification.
-* `render` covers producing the PDF. If it fails after a successful export,
-  the validated MusicXML remains available to retry rendering.
+* `render` covers producing the PDF. MuseScore renders in a fresh directory.
+  The pipeline checks that the new PDF parses and has at least one page before
+  replacing the destination. If rendering fails, any previous PDF and the
+  validated MusicXML remain available. Check `render` before using an existing PDF.
 * These checks use `passed`, `failed` or `not_run`. A MusicXML-only job leaves
   `render` as `not_run`. A source rejection keeps its own findings and
   `validation.status` as described above, and does not carry `pdfPath`.
