@@ -273,6 +273,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     pdf_parser.add_argument("--dpi", type=int, default=400, help="DPI for rasterization")
 
+    repair_parser = subparsers.add_parser(
+        "repair_musicxml", help="Write and validate a separate MusicXML candidate for review."
+    )
+    repair_parser.add_argument("musicxml_path", type=Path, help="Original MusicXML or MXL file")
+
     # --- Sub-parser for generate_analysis_of_musicxml ---
     analyze_parser = subparsers.add_parser(
         "generate_analysis_of_musicxml",
@@ -340,12 +345,19 @@ def main():
 
     # Ensure log directory exists, then configure logging to both console and file
     fs_utils.ensure_dir(Path(args.out_dir))
+    log_path = args.out_dir / "piano_learning.log"
+    # FileHandler appends before any command can check its output paths.
+    if log_path.exists():
+        for field in ("musicxml_path", "pdf_path", "plan_path"):
+            source = getattr(args, field, None)
+            if source and Path(source).exists() and log_path.samefile(source):
+                parser.exit(1, f"Refusing to log to {log_path} because it is an input file. Choose a fresh --out-dir.\n")
     logging.basicConfig(
         level=log_level,
         format="%(asctime)s - %(levelname)s - %(message)s",
         handlers=[
             logging.StreamHandler(),
-            logging.FileHandler(args.out_dir / "piano_learning.log", encoding="utf-8"),
+            logging.FileHandler(log_path, encoding="utf-8"),
         ],
     )
     logger.info("Logging initialized at level: %s", logging.getLevelName(log_level))
@@ -358,6 +370,16 @@ def main():
         from src.piano_learning.commands import convert_pdf_to_musicxml
 
         convert_pdf_to_musicxml.convert_pdf_to_musicxml(args.pdf_path, args.out_dir, args.rasterize, args.dpi)
+
+    elif args.command == "repair_musicxml":
+        from src.piano_learning.commands.repair_musicxml import OutputDirectoryInUseError
+        from src.piano_learning.commands.repair_musicxml import repair_musicxml
+
+        try:
+            repair_musicxml(args.musicxml_path, args.out_dir)
+        except OutputDirectoryInUseError:
+            # Already reported; there is no traceback worth reading for a reused directory.
+            raise SystemExit(1) from None
 
     elif args.command == "generate_analysis_of_musicxml":
         from src.piano_learning.commands import generate_analysis_of_musicxml

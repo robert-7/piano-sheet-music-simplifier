@@ -20,6 +20,10 @@ from zipfile import BadZipFile
 from zipfile import ZipFile
 
 from src.piano_learning.utils import run_artifacts
+from src.piano_learning.utils.chord_beams import BeamPlan
+from src.piano_learning.utils.chord_beams import inspect_chord_beams
+from src.piano_learning.utils.musicxml_values import positive_decimal
+from src.piano_learning.utils.musicxml_values import scalar_text
 
 MAX_SCORE_BYTES = 32 * 1024 * 1024
 MAX_MANIFEST_BYTES = 64 * 1024
@@ -36,7 +40,7 @@ class SourceValidationError(ValueError):
     """The source needs correction or review before processing."""
 
 
-def _safe(value: str) -> str:
+def safe_label(value: str) -> str:
     """Keep XML labels and parser messages bounded and on one line."""
     return "".join(c if c.isprintable() else " " for c in value[:128])
 
@@ -59,7 +63,7 @@ class _Findings:
                 return
             # Preserve the first of both severities even if a lot of warnings came first.
             self.items.pop()
-        self.items.append({k: _safe(v) if isinstance(v, str) else v for k, v in finding.items()})
+        self.items.append({k: safe_label(v) if isinstance(v, str) else v for k, v in finding.items()})
 
     def report(self, path: Path) -> dict[str, Any]:
         total = self.counts.total()
@@ -90,7 +94,8 @@ def _read_xml(stream: _Reader, limit: int) -> ET.Element:
     data = stream.read(limit + 1)
     if len(data) > limit:
         raise ValueError(f"XML exceeds the {limit}-byte limit")
-    return ET.fromstring(data)
+    parser = ET.XMLParser(target=ET.TreeBuilder(insert_comments=True, insert_pis=True))
+    return ET.fromstring(data, parser=parser)
 
 
 def _read_score(path: Path) -> ET.Element:
@@ -108,21 +113,7 @@ def _read_score(path: Path) -> ET.Element:
     else:
         with path.open("rb") as score:
             root = _read_xml(score, MAX_SCORE_BYTES)
-    for element in root.iter():
-        element.tag = element.tag.rsplit("}", 1)[-1]
-    if root.tag != "score-partwise" or root.find("part/measure") is None:
-        raise ValueError("Expected a partwise MusicXML score with measures")
     return root
-
-
-def _positive(value: str | None) -> Fraction:
-    text = (value or "").strip()
-    if len(text) > 32 or not re.fullmatch(r"[+]?(?:[0-9]+(?:[.][0-9]*)?|[.][0-9]+)", text):
-        raise ValueError("Expected a positive decimal of at most 32 characters")
-    number = Fraction(text)
-    if number <= 0:
-        raise ValueError("Expected a positive value")
-    return number
 
 
 def _meter(time: ET.Element) -> Fraction | None:
@@ -130,8 +121,8 @@ def _meter(time: ET.Element) -> Fraction | None:
         return None
     total = Fraction(0)
     for beats, unit in zip(time.findall("beats"), time.findall("beat-type"), strict=True):
-        for count in (beats.text or "").split("+"):
-            total += 4 * _positive(count) / _positive(unit.text)
+        for count in scalar_text(beats).split("+"):
+            total += 4 * positive_decimal(count) / positive_decimal(scalar_text(unit))
     if not total:
         raise ValueError("Missing time signature values")
     return total
@@ -177,11 +168,11 @@ class _PartState:
     def update(self, attributes: ET.Element) -> None:
         if attributes.find("divisions") is not None:
             try:
-                self.divisions = _positive(attributes.findtext("divisions"))
+                self.divisions = positive_decimal(scalar_text(attributes.find("divisions")))
             except ValueError as exc:
                 raise ValueError(f"Invalid divisions ({exc})") from exc
         if attributes.find("staves") is not None:
-            self.staves = _staff_number(attributes.findtext("staves", ""), "staves")
+            self.staves = _staff_number(scalar_text(attributes.find("staves")), "staves")
         for time in attributes.findall("time"):
             try:
                 meter = _meter(time)
@@ -193,10 +184,12 @@ class _PartState:
                 self.meters = {0: meter}
 
 
-def _check_part(part: ET.Element, findings: _Findings) -> None:
+def _check_part(part: ET.Element, findings: _Findings, plan: BeamPlan | None) -> None:
     state = _PartState()
     for index, measure in enumerate(part.findall("measure"), 1):
         location = dict(part=part.get("id"), measure=measure.get("number"), measureIndex=index)
+        for finding in inspect_chord_beams(measure, location, plan):
+            findings.append(finding)
         try:
             _check_measure(measure, state, location, findings)
         except (ValueError, OverflowError, ZeroDivisionError) as exc:
@@ -222,9 +215,9 @@ def _check_measure(
             continue
         if event.tag not in ("note", "backup", "forward"):
             continue
-        staff = _staff_number(event.findtext("staff", "1"), "staff")
+        staff = _staff_number(scalar_text(event.find("staff"), "1"), "staff")
         chord = event.find("chord") is not None
-        voice = event.findtext("voice") or (anchor[0] if chord and anchor else "1")
+        voice = scalar_text(event.find("voice")) or (anchor[0] if chord and anchor else "1")
         if event.tag == "note":
             seen.add(staff)
             grace = event.find("grace") is not None
@@ -236,9 +229,9 @@ def _check_measure(
                 continue
         if state.divisions is None:
             raise ValueError(f"Missing divisions before measure {measure.get('number')}")
-        raw = event.findtext("duration")
+        raw = scalar_text(event.find("duration")) or None
         try:
-            duration = _positive(raw) / state.divisions
+            duration = positive_decimal(raw) / state.divisions
         except ValueError as exc:
             findings.append(
                 dict(
@@ -316,14 +309,35 @@ def _check_end(
                 findings.append(dict(location, severity=REVIEW, rule="missing_staff_events", staff=staff))
 
 
-def check_source(path: Path) -> dict[str, Any]:
-    """Inspect a score without writing artifacts or deciding whether a command can continue."""
+def check_source(path: Path, *, beam_plan: BeamPlan | None = None) -> dict[str, Any]:
+    """Inspect a score without writing artifacts or deciding whether a command can continue.
+
+    Pass ``beam_plan`` only to prepare a repair. A complete scan fills its removals and sets
+    ``beam_plan.root`` to the parsed tree with namespaces restored. Callers must check
+    ``validationAborted`` first because an aborted scan leaves a partial plan.
+    """
     findings = _Findings()
     try:
-        parts = _read_score(path).findall("part")
+        root = _read_score(path)
+        # Use local names for validation, then restore namespaces for candidate output.
+        qualified = {}
+        if "}" in root.tag:
+            namespace = root.tag.rsplit("}", 1)[0] + "}"
+            for element in root.iter():
+                if isinstance(element.tag, str) and element.tag.startswith(namespace):
+                    if beam_plan is not None:
+                        qualified[element] = element.tag
+                    element.tag = element.tag.removeprefix(namespace)
+        if root.tag != "score-partwise" or root.find("part/measure") is None:
+            raise ValueError("Expected a partwise MusicXML score with measures")
+        parts = root.findall("part")
         _check_alignment(parts, findings)
         for part in parts:
-            _check_part(part, findings)
+            _check_part(part, findings, beam_plan)
+        if beam_plan is not None:
+            for element, tag in qualified.items():
+                element.tag = tag
+            beam_plan.root = root
     except (ET.ParseError, OSError, BadZipFile, LookupError, RuntimeError, zlib.error, EOFError) as exc:
         findings.aborted = True
         findings.append(dict(severity=ERROR, rule="unreadable_source", detail=str(exc)))
@@ -333,7 +347,7 @@ def check_source(path: Path) -> dict[str, Any]:
     return findings.report(path)
 
 
-def _diagnostic(data: dict[str, Any], report: Path) -> str:
+def diagnostic(data: dict[str, Any], report: Path) -> str:
     first = next(f for f in data["findings"] if f["severity"] == data["status"])
     fields = ("part", "measure", "measureIndex", "staff", "voice", "referenceMeasure")
     context = [f"{key} {first[key]}" for key in fields if first.get(key) is not None]
@@ -372,7 +386,7 @@ def validate_source(
     if data["status"] == PASSED:
         logger.info("Source validation passed. See %s", report)
         return
-    message = _diagnostic(data, report)
+    message = diagnostic(data, report)
     if stage == "conversion" and simplifier is None and not data["validationAborted"]:
         logger.warning("%s", message)
         return

@@ -14,6 +14,14 @@ The run writes its simplified score and diagnostics under `user/output/`.
 Start with `run_summary.json` if an input is blocked or the output is unexpected.
 See [debugging artifacts](docs/DEBUGGING.md) for details.
 
+For a scanned score with duplicate chord beams, try the optional
+[MusicXML repair and review workflow](docs/DEBUGGING.md#review-an-omr-repair).
+It writes a separate candidate and stops before simplification.
+
+```shell
+python main.py --out-dir user/output/review repair_musicxml user/input/Your_Score.musicxml
+```
+
 ## Contributing
 
 Follow the [contributor guide](AGENTS.md) for development setup, local checks,

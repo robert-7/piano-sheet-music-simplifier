@@ -26,7 +26,7 @@ original Audiveris bytes as `<export filename>.raw` before metadata backfill.
 * `error` stops automatic processing. Check the XML or archive if unreadable. For timing
   errors, compare the observed and expected end positions in quarter notes.
   In 3/4, an end of 3.5 exceeds the bar by one eighth note.
-* `review` stops automatic processing for ambiguous omissions. Confirm the missing
+* `review` stops automatic processing for ambiguous omissions or flagged chord beams. Confirm the missing
   notes or write an explicit rest if the staff really is silent.
 
 Standalone `convert_pdf_to_musicxml` finishes metadata backfill and returns the
@@ -53,6 +53,46 @@ Use the one-based `measureIndex` within the part when printed measure numbers
 repeat. Correct a copy of the score and rerun with that MusicXML file. The
 run summary links to the source report even when validation blocks the run.
 
+## Review an OMR repair
+
+Run this optional step on a MusicXML or MXL file, including the export from
+`convert_pdf_to_musicxml`. Use a fresh directory for each attempt.
+
+```bash
+python main.py --out-dir user/output/review repair_musicxml user/input/Song.musicxml
+```
+
+1. Open `run_summary.json` and follow the links to the original
+   `source_validation_report.json`, `source_repair.json` and
+   `candidate_validation_report.json`. Its `repair` block counts the edits and
+   all unresolved findings, even when the log shows only the first 500 details.
+   It also gives the original report's status. An aborted source scan leaves no candidate.
+1. Compare `Song_candidate.musicxml` with the page. Each edit records the part,
+   printed measure label, one-based measure and note positions, staff, voice,
+   beam level, before and after values and reason. A null after value means the
+   secondary beam element was removed. The original stays byte-for-byte intact.
+   The candidate is plain UTF-8 XML. Serialization can change whitespace, namespace
+   prefixes and the XML declaration, and omits the document type and archive extras.
+1. Check each `unresolved` question against the page. A nonzero exit blocks
+   simplification. Correct a copy in a notation editor and rerun in a fresh
+   directory. If diagnostics are truncated, repeat after resolving the first
+   batch. Never infer silence from an empty staff.
+1. Approve a passing candidate by explicitly selecting it in a separate run.
+   The normal validation gate checks the score again. To discard it, remove
+   the review directory and keep your original.
+
+```bash
+python main.py generate_simplified_musicxml user/output/review/Song_candidate.musicxml
+```
+
+Ordinary validation flags `duplicate_beam_start` without editing the input.
+Repair removes a repeated `begin` only on a contiguous pitched chord member
+with matching voice, staff, duration and beam level. The chord marker supplies
+the shared onset. An omitted beam number means level 1. Conflicts, extra beam
+attributes, grace-note ambiguity and incomplete evidence produce
+`uncertain_chord_beam`. Check these manually. No rule changes a pitch or
+duration, adds a rest or tries to reconstruct missing music.
+
 ## The artifact map
 
 `<stem>` is the input file's base name (`Kakariko_Village` for
@@ -60,6 +100,9 @@ run summary links to the source report even when validation blocks the run.
 
 | Category | File | What it answers | Backend |
 | --- | --- | --- | --- |
+| Repair | `<stem>_candidate.musicxml` | Separate score for inspection | repair_musicxml |
+| Repair | `source_repair.json` | Edits and unresolved questions | repair_musicxml |
+| Repair | `candidate_validation_report.json` | Findings on the written candidate | repair_musicxml |
 | Source | `source_validation_report.json` | Timing, staff and part findings before simplification | both |
 | Source | `<export filename>.raw` | Audiveris output before metadata backfill | PDF input |
 | Prompt inputs | `<stem>_prompt_system.txt` | The system instructions sent to the model | openai |
