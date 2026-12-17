@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 from music21 import stream
+from PIL import Image
 from pypdf import PdfReader
 
 from src.piano_learning.utils import run_artifacts
@@ -19,6 +20,7 @@ from src.piano_learning.utils.score_utils import SoundingEvent
 
 LILYPOND_TIMEOUT_SECONDS = 120
 PIPELINE_TIMEOUT_SECONDS = 600
+RASTER_TIMEOUT_SECONDS = 180
 # Right hand of tests/data/pdf_smoke.ly: E4 G4 A4 G4 / F4 A4 G4 F4 / E4 D4 E4 G4 / F4 E4 D4 E4.
 # Written out here, not read from the pipeline, so a note Audiveris misreads fails the check.
 RIGHT_HAND_PITCHES = [64, 67, 69, 67, 65, 69, 67, 65, 64, 62, 64, 67, 65, 64, 62, 64]
@@ -96,6 +98,28 @@ def verify(out: Path) -> None:
         raise ValueError(f"No pages in {pdf}")
 
 
+def verify_rasterized(out: Path) -> None:
+    """Require a thresholded PNG and a clean export of that page, even if the CLI exited zero."""
+    page = out / "images" / "page-001.png"
+    print(f"Checking rasterized page and OpenCV preprocessing: {page}", flush=True)
+    # Poppler produces RGB. Decoding as grayscale here would hide a skipped cleanup step.
+    with Image.open(page, formats=["PNG"]) as image:
+        if image.mode != "L" or image.getextrema() != (0, 255) or any(image.histogram()[1:255]):
+            raise ValueError(f"{page}: expected a single-channel PNG with both black and white pixels only")
+
+    print("Checking rasterized source validation and recognition...", flush=True)
+    exports = [p for p in out.rglob("*") if p.suffix in {".musicxml", ".xml", ".mxl"} and p.is_file()]
+    if len(exports) != 1 or exports[0].stem != page.stem:
+        raise ValueError(f"Expected one MusicXML export of {page.name} in {out}, got {exports}")
+    source = exports[0].resolve()
+    report = json.loads((out / run_artifacts.SOURCE_VALIDATION_FILENAME).read_text())
+    if not source.is_relative_to(out.resolve()) or Path(report["source"]).resolve() != source:
+        raise ValueError(f"Expected validation of the rasterized export in {out}, got {report['source']}")
+    if report["status"] != "passed":
+        raise ValueError(f"{source}: rasterized source validation failed ({report['status']})")
+    check_recognition(source)
+
+
 def run(out: Path) -> None:
     print("Engraving synthetic input with LilyPond...", flush=True)
     # LilyPond changes into the output directory before parsing its input.
@@ -105,13 +129,23 @@ def run(out: Path) -> None:
             ["lilypond", "-o", str(out / "exercise"), "-"],
             stdin=fixture, check=True, timeout=LILYPOND_TIMEOUT_SECONDS,
         )
+    pdf = str(out / "exercise.pdf")
+    direct = out / "direct"
+    rasterized = out / "rasterized"
     print("Running generate_simplified_pdf (Audiveris, music21, MuseScore)...", flush=True)
     # A hung tool fails here, as an ordinary failure, so the workflow still saves the diagnostics.
     subprocess.run([
-        sys.executable, "main.py", "--out-dir", str(out), "generate_simplified_pdf",
-        "--pdf_path", str(out / "exercise.pdf"), "--simplifier", "music21",
+        sys.executable, "main.py", "--out-dir", str(direct), "generate_simplified_pdf",
+        "--pdf_path", pdf, "--simplifier", "music21",
     ], check=True, timeout=PIPELINE_TIMEOUT_SECONDS)
-    verify(out)
+    verify(direct)
+
+    print("Running rasterized conversion (Poppler, OpenCV, Audiveris at 300 DPI)...", flush=True)
+    subprocess.run([
+        sys.executable, "main.py", "--out-dir", str(rasterized), "convert_pdf_to_musicxml",
+        pdf, "--rasterize", "--dpi", "300",
+    ], check=True, timeout=RASTER_TIMEOUT_SECONDS)
+    verify_rasterized(rasterized)
     print("PDF smoke passed")
 
 
