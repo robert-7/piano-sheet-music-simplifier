@@ -16,6 +16,10 @@ from src.piano_learning.utils.source_validation import SourceValidationError
 
 logger = logging.getLogger(__name__)
 
+
+class OutputDirectoryInUseError(FileExistsError):
+    """The output directory already holds artifacts of an earlier attempt."""
+
 _DEFAULT_QUESTION = "What does the printed measure show?"
 _QUESTIONS = {
     "duplicate_beam_start": "Does the page beam every note of this chord, or only the lead note?",
@@ -36,15 +40,43 @@ def _bounded(edit: dict) -> dict:
     return {key: safe_label(value) if isinstance(value, str) else value for key, value in edit.items()}
 
 
+def _refuse_existing(targets: list[Path]) -> None:
+    for target in targets:
+        if target.exists() or target.is_symlink():
+            message = f"Refusing to overwrite {target}. Choose a fresh --out-dir."
+            logger.error(message)
+            raise OutputDirectoryInUseError(message)
+
+
+def _write_summary(
+    path: Path,
+    out_dir: Path,
+    roles: list[str],
+    report: dict,
+    report_file: Path,
+    repair: dict,
+    error: str | None,
+) -> None:
+    summary = run_artifacts.build_run_summary(
+        input_source="musicxml",
+        input_path=str(path),
+        stem=path.stem,
+        simplifier=None,
+        outcome="failed" if error else "success",
+        out_dir=out_dir,
+        artifact_roles=roles,
+        validation=dict(status=report["status"], findings=report["findingCount"], report=report_file.name),
+        error=error,
+    )
+    summary.update(stage="repair", repair=repair)
+    run_artifacts.write_run_summary(out_dir, summary)
+
+
 def repair_musicxml(path: Path, out_dir: Path) -> Path:
     """Require a fresh set of artifacts so a stale candidate cannot look approved."""
     roles = ["source_validation", "source_candidate", "candidate_validation", "source_repair"]
     files = {role: run_artifacts.artifact_path(out_dir, path.stem, role) for role in roles}
-    for target in [*files.values(), out_dir / run_artifacts.RUN_SUMMARY_FILENAME]:
-        if target.exists() or target.is_symlink():
-            message = f"Refusing to overwrite {target}. Choose a fresh --out-dir."
-            logger.error(message)
-            raise SourceValidationError(message)
+    _refuse_existing([*files.values(), out_dir / run_artifacts.RUN_SUMMARY_FILENAME])
 
     plan = BeamPlan()
     original = check_source(path, beam_plan=plan)
@@ -60,14 +92,12 @@ def repair_musicxml(path: Path, out_dir: Path) -> Path:
             ET.register_namespace("", plan.root.tag[1:].split("}")[0])
         with candidate.open("xb") as stream:
             ET.ElementTree(plan.root).write(stream, encoding="utf-8", xml_declaration=True)
+        plan.release()
         report = check_source(candidate)
         report_role = "candidate_validation"
         run_artifacts.write_artifact(out_dir, path.stem, report_role, report)
 
-    unresolved = [
-        dict(f, question=_QUESTIONS.get(f["rule"], _DEFAULT_QUESTION))
-        for f in report["findings"]
-    ]
+    unresolved = [dict(f, question=_QUESTIONS.get(f["rule"], _DEFAULT_QUESTION)) for f in report["findings"]]
     log = dict(
         schemaVersion=1,
         source=str(path),
@@ -78,25 +108,17 @@ def repair_musicxml(path: Path, out_dir: Path) -> Path:
         ruleCounts=report["ruleCounts"],
     )
     log_path = run_artifacts.write_artifact(out_dir, path.stem, "source_repair", log)
+    for edit in edits:
+        logger.info(
+            "Removed %s at measure %s, note %s, level %s.",
+            edit["rule"], edit["measure"], edit["noteIndex"], edit["level"],
+        )
     passed = report["status"] == PASSED
     error = None
     if not passed:
         error = f"{diagnostic(report, files[report_role])}. Edit log and questions: {log_path}"
-    summary = run_artifacts.build_run_summary(
-        input_source="musicxml",
-        input_path=str(path),
-        stem=path.stem,
-        simplifier=None,
-        outcome="success" if passed else "failed",
-        out_dir=out_dir,
-        artifact_roles=roles,
-        validation=dict(
-            status=report["status"], findings=report["findingCount"], report=files[report_role].name
-        ),
-        error=error,
-    )
-    summary["stage"] = "repair"
-    run_artifacts.write_run_summary(out_dir, summary)
+    repair = dict(edits=len(edits), unresolved=len(unresolved), sourceStatus=original["status"])
+    _write_summary(path, out_dir, roles, report, files[report_role], repair, error)
     if error:
         # Findings that need a reviewer are expected; only errors are failures.
         logger.log(logging.ERROR if report["status"] == ERROR else logging.WARNING, "%s", error)

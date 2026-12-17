@@ -80,6 +80,8 @@ class SourceRepairTests(unittest.TestCase):
         self.assertFalse(log["unresolved"])
         summary = self.read("run_summary.json")
         self.assertEqual(summary["outcome"], "success")
+        self.assertEqual(summary["repair"], dict(edits=1, unresolved=0, sourceStatus="review"))
+        self.assertIn("Removed duplicate_beam_start at measure 7, note 2, level 1.", (self.out / "piano_learning.log").read_text())
         self.assertIn(
             dict(role="source_repair", file="source_repair.json", exists=True), summary["artifacts"]
         )
@@ -270,7 +272,8 @@ class SourceRepairTests(unittest.TestCase):
                 self.out = self.root / name
                 self.out.mkdir()
                 (self.out / name).write_text("previous")
-                self.run_cli(self.source, 1)
+                result = self.run_cli(self.source, 1)
+                self.assertNotIn("Traceback", result.stderr)
                 self.assertEqual((self.out / name).read_text(), "previous")
                 written = {path.name for path in self.out.iterdir()} - {"piano_learning.log"}
                 self.assertEqual(written, {name})
@@ -296,3 +299,10 @@ class SourceRepairTests(unittest.TestCase):
         self.assertIn("uncertain_chord_beam", output)
         self.assertIn("measure 7", output)
         self.assertNotIn("ERROR - Check", output)
+
+    def test_decimal_durations_the_validator_accepts_are_still_repaired(self):
+        self.source.write_text(score(BAR.replace("<duration>1</duration>", "<duration>1.0</duration>")))
+        self.assertEqual(check_source(self.source)["ruleCounts"], {"duplicate_beam_start": 1})
+        self.run_cli(self.source)
+        self.assertEqual(len(self.read("source_repair.json")["edits"]), 1)
+        self.assertEqual(self.read("run_summary.json")["repair"]["unresolved"], 0)

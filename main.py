@@ -342,9 +342,14 @@ def main():
         convert_pdf_to_musicxml.convert_pdf_to_musicxml(args.pdf_path, args.out_dir, args.rasterize, args.dpi)
 
     elif args.command == "repair_musicxml":
+        from src.piano_learning.commands.repair_musicxml import OutputDirectoryInUseError
         from src.piano_learning.commands.repair_musicxml import repair_musicxml
 
-        repair_musicxml(args.musicxml_path, args.out_dir)
+        try:
+            repair_musicxml(args.musicxml_path, args.out_dir)
+        except OutputDirectoryInUseError:
+            # Already reported; there is no traceback worth reading for a reused directory.
+            raise SystemExit(1) from None
 
     elif args.command == "generate_analysis_of_musicxml":
         from src.piano_learning.commands import generate_analysis_of_musicxml

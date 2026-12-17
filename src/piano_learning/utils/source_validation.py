@@ -22,6 +22,7 @@ from zipfile import ZipFile
 from src.piano_learning.utils import run_artifacts
 from src.piano_learning.utils.chord_beams import BeamPlan
 from src.piano_learning.utils.chord_beams import inspect_chord_beams
+from src.piano_learning.utils.musicxml_values import positive_decimal
 
 MAX_SCORE_BYTES = 32 * 1024 * 1024
 MAX_MANIFEST_BYTES = 64 * 1024
@@ -114,23 +115,13 @@ def _read_score(path: Path) -> ET.Element:
     return root
 
 
-def _positive(value: str | None) -> Fraction:
-    text = (value or "").strip()
-    if len(text) > 32 or not re.fullmatch(r"[+]?(?:[0-9]+(?:[.][0-9]*)?|[.][0-9]+)", text):
-        raise ValueError("Expected a positive decimal of at most 32 characters")
-    number = Fraction(text)
-    if number <= 0:
-        raise ValueError("Expected a positive value")
-    return number
-
-
 def _meter(time: ET.Element) -> Fraction | None:
     if time.find("senza-misura") is not None:
         return None
     total = Fraction(0)
     for beats, unit in zip(time.findall("beats"), time.findall("beat-type"), strict=True):
         for count in (beats.text or "").split("+"):
-            total += 4 * _positive(count) / _positive(unit.text)
+            total += 4 * positive_decimal(count) / positive_decimal(unit.text)
     if not total:
         raise ValueError("Missing time signature values")
     return total
@@ -176,7 +167,7 @@ class _PartState:
     def update(self, attributes: ET.Element) -> None:
         if attributes.find("divisions") is not None:
             try:
-                self.divisions = _positive(attributes.findtext("divisions"))
+                self.divisions = positive_decimal(attributes.findtext("divisions"))
             except ValueError as exc:
                 raise ValueError(f"Invalid divisions ({exc})") from exc
         if attributes.find("staves") is not None:
@@ -239,7 +230,7 @@ def _check_measure(
             raise ValueError(f"Missing divisions before measure {measure.get('number')}")
         raw = event.findtext("duration")
         try:
-            duration = _positive(raw) / state.divisions
+            duration = positive_decimal(raw) / state.divisions
         except ValueError as exc:
             findings.append(
                 dict(

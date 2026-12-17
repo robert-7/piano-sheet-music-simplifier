@@ -1,15 +1,23 @@
 """Identify redundant starts only within a contiguous MusicXML chord."""
 from __future__ import annotations
 
-import re
 import xml.etree.ElementTree as ET
 from collections.abc import Iterator
 from dataclasses import dataclass
 from dataclasses import field
 from typing import Any
+from typing import NamedTuple
+
+from src.piano_learning.utils.musicxml_values import positive_decimal
 
 _BEAM_LEVELS = "12345678"
 _BEAM_VALUES = ("begin", "continue", "end", "forward hook", "backward hook")
+
+
+class _Removal(NamedTuple):
+    note: ET.Element
+    beam: ET.Element
+    location: dict[str, Any]
 
 
 @dataclass
@@ -17,7 +25,7 @@ class BeamPlan:
     """Keep exact node references separate from the bounded diagnostic report."""
 
     root: ET.Element | None = None
-    removals: list[tuple[ET.Element, ET.Element, dict[str, Any]]] = field(default_factory=list)
+    removals: list[_Removal] = field(default_factory=list)
 
     def apply(self) -> list[dict[str, Any]]:
         """Remove each planned beam from ``root`` in place and return one log entry per edit."""
@@ -34,6 +42,19 @@ class BeamPlan:
             )
         return edits
 
+    def release(self) -> None:
+        """Drop the parsed tree so a large score is not held while its candidate is revalidated."""
+        self.root = None
+        self.removals.clear()
+
+
+def _positive_duration(text: str) -> bool:
+    try:
+        positive_decimal(text)
+    except ValueError:
+        return False
+    return True
+
 
 def _pitched(note: ET.Element) -> bool:
     duration = note.findtext("duration", "").strip()
@@ -44,8 +65,7 @@ def _pitched(note: ET.Element) -> bool:
         and note.find("unpitched") is None
         and bool(note.findtext("pitch/step"))
         and bool(note.findtext("pitch/octave"))
-        and re.fullmatch(r"[0-9]{1,32}", duration) is not None
-        and int(duration) > 0
+        and _positive_duration(duration)
         and all(len(note.findall(tag)) <= 1 for tag in ("pitch", "duration", "voice", "staff", "chord"))
     )
 
@@ -70,9 +90,8 @@ def _levels(note: ET.Element) -> dict[str, ET.Element] | None:
     return levels
 
 
-def _matches(lead: ET.Element, tone: ET.Element) -> bool:
-    if not _pitched(lead) or not _pitched(tone):
-        return False
+def _same_slot(lead: ET.Element, tone: ET.Element) -> bool:
+    """Require the same voice, staff, duration and type, each present on both notes or neither."""
     for tag, default in (("voice", "1"), ("staff", "1"), ("duration", ""), ("type", "")):
         value = lead.findtext(tag, default)
         if (lead.find(tag) is None) != (tone.find(tag) is None):
@@ -80,6 +99,15 @@ def _matches(lead: ET.Element, tone: ET.Element) -> bool:
         if value != tone.findtext(tag, default) or (tag != "type" and not value.strip()):
             return False
     return True
+
+
+def _matches(lead: ET.Element, tone: ET.Element) -> bool:
+    return _pitched(lead) and _pitched(tone) and _same_slot(lead, tone)
+
+
+def _levels_agree(levels: dict[str, ET.Element], reference: dict[str, ET.Element]) -> bool:
+    """Every beam on the tone must repeat the lead's beam at the same level."""
+    return all(level in reference and beam.text == reference[level].text for level, beam in levels.items())
 
 
 def inspect_chord_beams(
@@ -115,13 +143,7 @@ def inspect_chord_beams(
             staff=_staff(note),
             voice=note.findtext("voice", "1"),
         )
-        if (
-            not reference
-            or not levels
-            or any(
-                level not in reference or beam.text != reference[level].text for level, beam in levels.items()
-            )
-        ):
+        if not reference or not levels or not _levels_agree(levels, reference):
             yield dict(
                 context,
                 severity="review",
@@ -133,5 +155,5 @@ def inspect_chord_beams(
             if beam.text == "begin":
                 edit = dict(context, level=level, rule="duplicate_beam_start")
                 if plan is not None:
-                    plan.removals.append((note, beam, edit))
+                    plan.removals.append(_Removal(note, beam, edit))
                 yield dict(edit, severity="review", detail="Check the chord or run repair_musicxml.")
