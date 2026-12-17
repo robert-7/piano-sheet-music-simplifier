@@ -104,7 +104,10 @@ pinned in `run_artifacts.ARTIFACT_SPECS` and guarded by
 
 ## `run_summary.json`
 
-Read `outcome` for the result of the requested command. A PDF job exits nonzero
+Read `outcome` for the result of the requested command. Fields that only apply to
+the OpenAI path (`request`, `validation`) are omitted for the music21 backend. A PDF job
+removes the previous `run_summary.json` before it starts and writes the new one after
+rendering, so a killed run leaves no summary rather than a stale one. A PDF job exits nonzero
 on failure and logs the original path, failed `stage` and traceback in
 `piano_learning.log`. After recognition, `input.path` points to the score used
 by the simplifier and `pdfPath` records the original PDF.
@@ -119,7 +122,7 @@ by the simplifier and `pdfPath` records the original PDF.
   the validated MusicXML remains available to retry rendering.
 * These checks use `passed`, `failed` or `not_run`. A MusicXML-only job leaves
   `render` as `not_run`. A source rejection keeps its own findings and
-  `validation.status` as described above.
+  `validation.status` as described above, and does not carry `pdfPath`.
 
 ```json
 {

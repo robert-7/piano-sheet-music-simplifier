@@ -169,6 +169,12 @@ def generate_simplified_pdf(args: argparse.Namespace) -> None:
     simplifier = resolve_simplifier(args)
     out_dir = args.out_dir
     run = run_artifacts.RunProgress(pdf_path=args.pdf_path)
+    # The new summary is written only after rendering, so drop an earlier run's summary now.
+    # If this process is killed mid-render, a missing summary is better than a stale success.
+    try:
+        (Path(out_dir) / run_artifacts.RUN_SUMMARY_FILENAME).unlink(missing_ok=True)
+    except OSError:
+        logger.warning("Could not remove the previous run summary in %s.", out_dir, exc_info=True)
     try:
         musicxml_path = args.musicxml_path
         if args.pdf_path:
@@ -202,7 +208,7 @@ def generate_simplified_pdf(args: argparse.Namespace) -> None:
     except (Exception, KeyboardInterrupt) as exc:
         logger.exception("Error processing %s at stage=%s. Logs in %s: %s", source, run.stage, out_dir, exc)
         # Source validation already published its detailed findings and summary.
-        if not isinstance(exc, SourceValidationError) and run.stage != "summary":
+        if not isinstance(exc, SourceValidationError):
             try:
                 if run.summary is None:
                     run.summary = run_artifacts.build_run_summary(

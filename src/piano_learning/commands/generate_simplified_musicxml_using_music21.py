@@ -181,6 +181,7 @@ def _simplify(
     try:
         out_path = _export_simplified_score(musicxml_path, out_dir, window, run)
         run.export = "passed"
+        run.stage = "report"
         # The comparison report is optional once the validated score is published.
         try:
             report = simplification_report.build_music21_report(musicxml_path, out_path)

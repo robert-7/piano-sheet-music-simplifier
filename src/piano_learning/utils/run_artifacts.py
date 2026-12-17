@@ -210,7 +210,7 @@ def summary_log_line(summary: dict[str, Any]) -> str:
         parts.append("UNMODIFIED")
     if summary.get("stage"):
         parts.append(f"stage={summary['stage']}")
-    elif summary.get("error"):
+    if summary.get("error"):
         parts.append(f"error={summary['error']}")
     return "; ".join(parts)
 
@@ -243,7 +243,8 @@ class RunProgress:
             self.summary["pdfPath"] = str(self.pdf_path)
         if error is not None:
             self.summary.update(outcome="failed", stage=self.stage, error=f"{type(error).__name__}: {error}")
-            if self.stage == "export":
+            # A later failure (report, render) must not rewrite an export that already passed.
+            if self.stage == "export" and self.export != "passed":
                 self.export = "failed"
             elif self.stage == "render":
                 self.render = "failed"

@@ -11,7 +11,9 @@ from src.piano_learning.commands import convert_musicxml_to_pdf
 from src.piano_learning.commands import convert_pdf_to_musicxml
 from src.piano_learning.commands import generate_simplified_musicxml_using_ai as ai
 from src.piano_learning.utils import musicxml_rewriter
+from src.piano_learning.utils import run_artifacts
 from src.piano_learning.utils import simplification_plan
+from src.piano_learning.utils import simplification_report
 from tests import fixtures
 
 
@@ -32,7 +34,9 @@ class PdfPipelineTests(unittest.TestCase):
 
     def test_malformed_input_exits_nonzero_with_context(self):
         self.source.write_text("invalid musicxml", encoding="utf-8")
-        result = subprocess.run([sys.executable, *self.argv], capture_output=True, text=True)
+        result = subprocess.run(
+            [sys.executable, *self.argv], capture_output=True, text=True, timeout=120, cwd=self.source.parent
+        )
         self.assertEqual(result.returncode, 1, result.stderr)
         summary = self.read()
         self.assertEqual(summary["outcome"], "failed")
@@ -169,3 +173,84 @@ class PdfPipelineTests(unittest.TestCase):
         self.assertEqual(summary["render"], "passed")
         self.assertTrue(self.pdf.is_file())
         musicxml_rewriter.validate_musicxml_against_source(self.source, self.xml)
+
+    def render_to_pdf(self, *args, **kwargs):
+        self.pdf.write_bytes(b"%PDF-1.4")
+        return self.pdf
+
+    def run_main_raising(self, exception):
+        with (
+            mock.patch.object(sys, "argv", self.argv),
+            mock.patch.object(main.logging, "basicConfig"),
+            mock.patch.object(main.logging, "FileHandler"),
+            self.assertRaises(exception),
+        ):
+            main.main()
+        return self.read()
+
+    def test_interrupt_during_render_is_recorded_and_propagates(self):
+        with mock.patch.object(convert_musicxml_to_pdf.musescore, "convert_musicxml_to_pdf", side_effect=KeyboardInterrupt):
+            summary = self.run_main_raising(KeyboardInterrupt)
+        self.assertEqual(summary["outcome"], "failed")
+        self.assertEqual(summary["stage"], "render")
+        self.assertEqual(summary["export"], "passed")
+        self.assertEqual(summary["render"], "failed")
+
+    def test_interrupt_while_reporting_keeps_the_published_export_passed(self):
+        with mock.patch.object(simplification_report, "build_music21_report", side_effect=KeyboardInterrupt):
+            summary = self.run_main_raising(KeyboardInterrupt)
+        self.assertEqual(summary["stage"], "report")
+        self.assertEqual(summary["export"], "passed")
+        self.assertEqual(summary["render"], "not_run")
+        musicxml_rewriter.validate_musicxml_against_source(self.source, self.xml)
+
+    def test_previous_summary_is_removed_before_the_slow_render_stage(self):
+        self.out.mkdir()
+        (self.out / run_artifacts.RUN_SUMMARY_FILENAME).write_text('{"outcome": "success", "model": "old"}')
+        present_during_render = []
+
+        def render(*args, **kwargs):
+            present_during_render.append((self.out / run_artifacts.RUN_SUMMARY_FILENAME).exists())
+            return self.render_to_pdf()
+
+        with mock.patch.object(convert_musicxml_to_pdf.musescore, "convert_musicxml_to_pdf", side_effect=render):
+            summary = self.run_cli(success=True)
+        self.assertEqual(present_during_render, [False])
+        self.assertEqual(summary["render"], "passed")
+        self.assertNotEqual(summary.get("model"), "old")
+
+    def test_failure_to_publish_summary_does_not_leave_previous_success(self):
+        self.out.mkdir()
+        summary_path = self.out / run_artifacts.RUN_SUMMARY_FILENAME
+        summary_path.write_text('{"outcome": "success", "model": "old"}')
+        with (
+            mock.patch.object(convert_musicxml_to_pdf.musescore, "convert_musicxml_to_pdf", side_effect=self.render_to_pdf),
+            mock.patch.object(run_artifacts, "write_run_summary", side_effect=OSError("disk full")),
+            self.assertRaises(SystemExit) as raised,
+            mock.patch.object(sys, "argv", self.argv),
+            mock.patch.object(main.logging, "basicConfig"),
+            mock.patch.object(main.logging, "FileHandler"),
+        ):
+            main.main()
+        self.assertEqual(raised.exception.code, 1)
+        self.assertFalse(summary_path.exists())
+
+    def test_missing_backend_summary_still_publishes_failure_after_render(self):
+        build_summary = run_artifacts.build_run_summary
+        calls = []
+
+        def build_once_then_work(*args, **kwargs):
+            calls.append(kwargs["outcome"])
+            if len(calls) == 1:
+                raise ValueError("cannot build summary")
+            return build_summary(*args, **kwargs)
+
+        with (
+            mock.patch.object(convert_musicxml_to_pdf.musescore, "convert_musicxml_to_pdf", side_effect=self.render_to_pdf),
+            mock.patch.object(run_artifacts, "build_run_summary", side_effect=build_once_then_work),
+        ):
+            summary = self.run_cli()
+        self.assertEqual(summary["stage"], "summary")
+        self.assertIn("Missing run summary", summary["error"])
+        self.assertEqual(summary["render"], "passed")
+        self.assertTrue(self.pdf.is_file())
