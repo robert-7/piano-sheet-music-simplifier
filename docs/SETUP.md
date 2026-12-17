@@ -80,10 +80,11 @@ The image holds the application code and its tools, not your scores or
 credentials. [`.dockerignore`](../.dockerignore) is an allowlist by name and
 extension. The build context contains only `main.py`, `requirements.txt`,
 `run_e2e.sh`, `.env.template`, the Python modules, prompt templates and sample
-data under `src/`, the Python tests and four named MusicXML fixtures under
-`tests/`, and the scripts in `scripts/`. Everything else stays out, even inside
-those directories: local `.env` files, credentials, scores and recognition
-projects in any format or letter case, `user/` and run artifacts.
+data under `src/`, the Python tests, four named MusicXML fixtures and the
+synthetic LilyPond exercise under `tests/`, and the scripts in `scripts/`.
+Everything else stays out, even inside those directories: local `.env` files,
+credentials, scores and recognition projects in any format or letter case,
+`user/` and run artifacts.
 
 A new file the image needs must be added to `.dockerignore`. That includes a new
 top-level path, a new kind of resource under `src/`, and a new fixture under
@@ -141,12 +142,12 @@ and project files:
 docker run --rm --entrypoint find piano-learning:latest /app -type f \
   \( -iname '.env*' -o -iname '*.pdf' -o -iname '*.xml' -o -iname '*.musicxml' \
   -o -iname '*.mxl' -o -iname '*.omr' -o -iname '*.mscz' -o -iname '*.mscx' \
-  -o -iname '*.mid' -o -iname '*.midi' -o -iname '*.pem' -o -iname '*.key' \
+  -o -iname '*.ly' -o -iname '*.mid' -o -iname '*.midi' -o -iname '*.pem' -o -iname '*.key' \
   -o -iname 'credentials*' -o -iname 'secrets*' -o -name 'id_rsa*' -o -name '.netrc' \
   -o -path '/app/user/*' \) ! -name '.env.template' ! -name '.gitkeep'
 ```
 
-An image built from the allowlist lists only the four fixtures under
+An image built from the allowlist lists only the five fixtures under
 `/app/tests/data/`, so an empty result is not expected. Any other path is a
 leak, and an error from Docker (such as a missing image) means the check did not
 run. The command does not search earlier image layers, so a clean result does

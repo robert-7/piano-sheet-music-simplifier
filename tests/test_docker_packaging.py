@@ -36,7 +36,7 @@ PRIVATE_NAMES = (
     "secrets.json", "credentials.json", "private.json", "id_rsa", "server.pem",
     "server.key", "private.pdf", "private.PDF", "private.xml", "private.XML",
     "private.musicxml", "private.MUSICXML", "private.mxl", "private.omr",
-    "private.mscz", "private.mscx", "private.mid", "private.midi",
+    "private.mscz", "private.mscx", "private.mid", "private.midi", "private.ly",
 )
 PRIVATE_DIRS = (
     "", "user/input", "src", "src/piano_learning", "src/piano_learning/resources",

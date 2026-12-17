@@ -23,9 +23,10 @@
 !src/piano_learning/resources/*.j2
 !src/piano_learning/resources/sample_analysis.json
 
-# Tests, with the four tracked fixtures named so that a score dropped into
+# Tests, with the tracked fixtures named so that a score dropped into
 # tests/data never matches, and the helper scripts.
 !tests/**/*.py
+!tests/data/pdf_smoke.ly
 !tests/data/omr_bar_overshoot.musicxml
 !tests/data/omr_overfull_bar.musicxml
 !tests/data/omr_overshooting_last_bar.musicxml

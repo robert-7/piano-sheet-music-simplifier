@@ -1,0 +1,68 @@
+---
+# Builds the image and runs the offline PDF pipeline on a synthetic score (see
+# scripts/smoke_pdf.sh).
+#
+# The path filter means this job does not run on unrelated PRs. If it is ever
+# made a required status check, GitHub would wait on it forever for those PRs;
+# replace the filter with in-job change detection first.
+
+name: PDF smoke
+
+# yamllint disable-line rule:truthy
+on:
+  pull_request:
+    paths:
+      - .github/workflows/pdf-smoke.yml
+      - .dockerignore
+      - Dockerfile
+      - docker-compose.yml
+      - requirements.txt
+      - main.py
+      - 'src/**'
+      - 'scripts/smoke_pdf.*'
+      - tests/data/pdf_smoke.ly
+      - tests/test_smoke_pdf.py
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/pdf-smoke.yml
+      - .dockerignore
+      - Dockerfile
+      - docker-compose.yml
+      - requirements.txt
+      - main.py
+      - 'src/**'
+      - 'scripts/smoke_pdf.*'
+      - tests/data/pdf_smoke.ly
+      - tests/test_smoke_pdf.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pdf-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    # A cold run takes about 3 minutes. The build (about 3), LilyPond (2) and pipeline (10)
+    # limits sum to 15, so leave headroom for the artifact upload.
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and run the offline PDF pipeline
+        run: scripts/smoke_pdf.sh
+      - name: Preserve synthetic run diagnostics
+        # cancelled() covers the job timeout, which failure() does not. A glob needs no
+        # step output, which a killed step may never record.
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdf-smoke
+          path: user/output/pdf-smoke.*
+          if-no-files-found: ignore
+          retention-days: 7
