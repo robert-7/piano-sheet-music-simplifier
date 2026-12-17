@@ -22,7 +22,7 @@ repos:
         files: ^requirements\.txt$
 
   - repo: https://github.com/sirosen/texthooks
-    rev: 0.7.1
+    rev: 1.0.0
     hooks:
       - id: fix-smartquotes
       - id: fix-spaces
@@ -30,13 +30,13 @@ repos:
 
   # python linting
   - repo: https://github.com/asottile/reorder_python_imports
-    rev: v3.17.0
+    rev: v3.19.0
     hooks:
       - id: reorder-python-imports
 
   # markdown linting
   - repo: https://github.com/markdownlint/markdownlint
-    rev: v0.17.0
+    rev: v0.18.1
     hooks:
       - id: markdownlint
         args: ['--style', '.markdownlint.rb']
@@ -50,7 +50,7 @@ repos:
 
   # python linting
   - repo: https://github.com/asottile/pyupgrade
-    rev: v3.21.2
+    rev: v3.22.0
     hooks:
       - id: pyupgrade
 
@@ -95,14 +95,14 @@ repos:
         pass_filenames: true
         files: ^src/.*\.py$
         additional_dependencies:
-          - pyright==1.1.411
-          - music21==10.5.0
-          - openai-agents==0.21.1
-          - python-dotenv==1.2.3
+          - pyright==1.1.414
+          - music21==10.5.2
+          - openai-agents==0.27.0
+          - python-dotenv==1.2.4
           - Jinja2==3.1.6
-          - pdf2image==1.17.0
-          - pypdf==6.16.1
-          - opencv-python-headless==5.0.0.93
+          - pdf2image==1.17.1
+          - pypdf==7.4.0
+          - opencv-python-headless==5.1.0.95
 
       # Run the unit test suite. Uses an isolated env (language: python) so it
       # works in CI without the workflow installing requirements.txt.
@@ -112,13 +112,13 @@ repos:
         language: python
         # Runtime pins must match requirements.txt (see dependency-pins above).
         additional_dependencies:
-          - music21==10.5.0
-          - openai-agents==0.21.1
-          - python-dotenv==1.2.3
+          - music21==10.5.2
+          - openai-agents==0.27.0
+          - python-dotenv==1.2.4
           - Jinja2==3.1.6
-          - pdf2image==1.17.0
-          - pypdf==6.16.1
-          - opencv-python-headless==5.0.0.93
+          - pdf2image==1.17.1
+          - pypdf==7.4.0
+          - opencv-python-headless==5.1.0.95
         pass_filenames: false
         # The Docker packaging files are covered by tests/test_docker_packaging.py.
         # Dependency files also trigger it, so a requirements-only PR still builds

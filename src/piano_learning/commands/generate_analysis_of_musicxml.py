@@ -639,7 +639,7 @@ def classify_lh_texture(s: stream.Score) -> list[TextureSpan]:
     for m in measures:
         pattern = "other"
         notes_in_m = [n for n in m.flatten().notes if isinstance(n, note.Note)]
-        chords_in_m = [c for c in m.flatten().getElementsByClass(chord.Chord)]
+        chords_in_m = list(m.flatten().getElementsByClass(chord.Chord))
         octaves_ratio = 0.0
         if notes_in_m:
             num_oct = sum(1 for j in range(1, len(notes_in_m))

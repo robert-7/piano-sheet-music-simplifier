@@ -51,7 +51,7 @@ jobs:
     # limits sum to 15, so leave headroom for the artifact upload.
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Build and run the offline PDF pipeline
@@ -60,7 +60,7 @@ jobs:
         # cancelled() covers the job timeout, which failure() does not. A glob needs no
         # step output, which a killed step may never record.
         if: failure() || cancelled()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pdf-smoke
           path: user/output/pdf-smoke.*
