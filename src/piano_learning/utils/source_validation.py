@@ -390,7 +390,7 @@ def validate_source(
         error=message,
         validation={"status": data["status"], "findings": data["findingCount"], "report": report.name},
     )
-    summary["stage"] = stage
+    summary.update(stage=stage, export="not_run", render="not_run")
     run_artifacts.write_run_summary(out_dir, summary)
     logger.log(logging.ERROR if data["status"] == ERROR else logging.WARNING, "%s", message)
     raise SourceValidationError(message)

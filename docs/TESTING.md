@@ -141,9 +141,10 @@ Each run prints a fresh `user/output/pdf-smoke.*` directory, which is yours to
 delete (`rm -rf user/output/pdf-smoke.*`). The container runs as your user, as
 in Compose, so the files are not root-owned. On failure, start with `smoke.log`,
 then check `audiveris.log` and `piano_learning.log`.
-A successful `run_summary.json` covers simplification only. Rendering can still
-fail. The separate PDF smoke workflow saves the synthetic directory for seven
-days on failure. Build errors appear in the job log.
+For a PDF job, `run_summary.json` is written after rendering, so `outcome`
+`success` means the PDF was produced and `render` records that stage. The
+separate PDF smoke workflow saves the synthetic directory for seven days on
+failure. Build errors appear in the job log.
 
 `run_e2e.sh` remains a local check for `user/input/Kakariko_Village.pdf`.
 Even with `--test-simplify`, it renders the original export. Use

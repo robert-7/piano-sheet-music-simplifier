@@ -193,5 +193,22 @@ class SimplificationPlanTests(unittest.TestCase):
         self.assertNotIn("prescriptiveLH", compact)
 
 
+    def test_validate_plan_timing_checks_normalized_measures_against_source(self):
+        measures = simplification_plan.validate_plan(valid_plan())["measures"]
+
+        # valid_plan covers 2 beats in measure 1 and 3 beats in measure 2.
+        simplification_plan.validate_plan_timing(measures, {1: 2.0, 2: 3.0})
+        with self.assertRaisesRegex(ValueError, "does not cover the full source duration"):
+            simplification_plan.validate_plan_timing(measures, {1: 4.0, 2: 3.0})
+        with self.assertRaisesRegex(ValueError, "exceeds source duration"):
+            simplification_plan.validate_plan_timing(measures, {1: 1.0, 2: 3.0})
+
+    def test_validate_plan_timing_allows_gaps_and_skips_unknown_measures_when_relaxed(self):
+        measures = simplification_plan.validate_plan(valid_plan())["measures"]
+
+        simplification_plan.validate_plan_timing(measures, {1: 4.0, 2: 3.0}, require_full_measure_coverage=False)
+        simplification_plan.validate_plan_timing(measures, {})
+
+
 if __name__ == "__main__":
     unittest.main()

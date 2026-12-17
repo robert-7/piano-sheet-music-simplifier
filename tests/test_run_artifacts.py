@@ -259,5 +259,52 @@ class RunSummaryTests(unittest.TestCase):
         self.assertIn("openai", line)
 
 
+    def test_summary_log_line_keeps_error_next_to_stage(self):
+        line = run_artifacts.summary_log_line({"outcome": "failed", "stage": "render", "error": "RuntimeError: no pdf"})
+        self.assertIn("stage=render", line)
+        self.assertIn("error=RuntimeError: no pdf", line)
+
+
+class RunProgressTests(unittest.TestCase):
+    def finish(self, error=None, *, summary=None, **fields):
+        with tempfile.TemporaryDirectory() as out_dir:
+            run = run_artifacts.RunProgress(**fields)
+            run.summary = {"outcome": "success"} if summary is None else summary
+            run.finish(out_dir, error)
+            return json.loads((Path(out_dir) / run_artifacts.RUN_SUMMARY_FILENAME).read_text(encoding="utf-8"))
+
+    def test_success_publishes_recorded_statuses_and_original_pdf(self):
+        summary = self.finish(export="passed", render="passed", pdf_path=Path("Original.pdf"))
+        self.assertEqual(summary["outcome"], "success")
+        self.assertEqual((summary["export"], summary["render"]), ("passed", "passed"))
+        self.assertEqual(summary["pdfPath"], "Original.pdf")
+
+    def test_failure_marks_only_the_failed_stage(self):
+        cases = {
+            "export": ("failed", "not_run"),
+            "render": ("passed", "failed"),
+            "source_timing": ("not_run", "not_run"),
+        }
+        for stage, (export, render) in cases.items():
+            with self.subTest(stage=stage):
+                recorded = "passed" if stage == "render" else "not_run"
+                summary = self.finish(RuntimeError("boom"), stage=stage, export=recorded)
+                self.assertEqual(summary["outcome"], "failed")
+                self.assertEqual(summary["stage"], stage)
+                self.assertEqual(summary["error"], "RuntimeError: boom")
+                self.assertEqual((summary["export"], summary["render"]), (export, render))
+
+    def test_failure_after_export_passed_does_not_rewrite_export(self):
+        summary = self.finish(KeyboardInterrupt(), stage="export", export="passed")
+        self.assertEqual(summary["export"], "passed")
+        self.assertEqual(summary["outcome"], "failed")
+
+    def test_finish_without_a_summary_raises(self):
+        with tempfile.TemporaryDirectory() as out_dir:
+            with self.assertRaisesRegex(RuntimeError, "Missing run summary"):
+                run_artifacts.RunProgress().finish(out_dir)
+            self.assertFalse((Path(out_dir) / run_artifacts.RUN_SUMMARY_FILENAME).exists())
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -104,8 +104,30 @@ pinned in `run_artifacts.ARTIFACT_SPECS` and guarded by
 
 ## `run_summary.json`
 
-A single per-run index. Fields that only apply to the OpenAI path (`request`,
-`validation`) are omitted for the music21 backend.
+Read `outcome` for the result of the requested command. The `request` field
+records the local reduction window or OpenAI request settings. When source
+validation blocks either backend, `validation` summarizes the source findings.
+For an OpenAI plan, it records the plan checks instead.
+
+A PDF job removes the previous `run_summary.json` before it starts. It writes
+the new summary after rendering or when a stage fails. The command exits nonzero
+on failure and logs the original path, failed `stage` and traceback in
+`piano_learning.log`. After recognition, `input.path` points to the score used
+by the simplifier and `pdfPath` records the original PDF.
+
+* The OpenAI plan report and `validation` in the summary agree. `planShape`
+  covers extraction, structure and measure membership. `sourceTiming` checks
+  event coverage against each source bar. A short bar gives `stage` of
+  `source_timing`, with shape passed, timing failed and no new validated plan.
+* `export` covers writing, checking and publishing the simplified MusicXML.
+  A plan can pass even if the exported score fails verification.
+* `render` covers producing the PDF. MuseScore renders in a fresh directory.
+  The pipeline checks that the new PDF parses and has at least one page before
+  replacing the destination. If rendering fails, any previous PDF and the
+  validated MusicXML remain available. Check `render` before using an existing PDF.
+* These checks use `passed`, `failed` or `not_run`. A MusicXML-only job leaves
+  `render` as `not_run`. A source rejection keeps its own findings and
+  `validation.status` as described above, and does not carry `pdfPath`.
 
 ```json
 {
@@ -118,7 +140,9 @@ A single per-run index. Fields that only apply to the OpenAI path (`request`,
   "outcome": "success",
   "error": null,
   "reportHighlights": {"measuresTotal": 20, "measuresChanged": 12, "pctChanged": 60.0, "lhNoteDelta": -40, "unmodifiedFlag": false, "lhPartIndex": 1, "handDetection": "clef"},
-  "validation": {"status": "passed", "error": null},
+  "validation": {"status": "passed", "error": null, "planShape": "passed", "sourceTiming": "passed"},
+  "export": "passed",
+  "render": "passed",
   "artifacts": [
     {"role": "prompt_system", "file": "Song_prompt_system.txt", "exists": true}
   ]
@@ -128,10 +152,9 @@ A single per-run index. Fields that only apply to the OpenAI path (`request`,
 * `mode` is `responses_background` or `agent` (OpenAI), `manual` (prompt rendering
   only), or `local` (music21).
 * `outcome` is `success` or `failed`. On failure, `error` carries the message and
-  the `artifacts` list shows which files were reached (`exists: false` for the
-  ones a failed run never produced).
-* `artifacts` lists every artifact the backend can produce and whether it made it
-  to disk -- the honest record of how far the run got.
+  `stage` identifies the failed step.
+* `artifacts` describes files present on disk. In a reused directory, an earlier
+  good export can still exist after a failure. Check `export` for this run.
 
 ## Reserved: targeted repair (#70)
 

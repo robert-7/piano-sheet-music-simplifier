@@ -252,6 +252,7 @@ class MainCliTests(unittest.TestCase):
             "user/input/example.musicxml",
             Path("user/output"),
             use_agent=True,
+            pdf_run=None,
         )
 
 

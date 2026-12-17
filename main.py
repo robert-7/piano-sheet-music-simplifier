@@ -4,9 +4,9 @@ import logging
 import os
 from datetime import datetime
 from pathlib import Path
-from typing import Optional
 
 from src.piano_learning.utils import fs_utils
+from src.piano_learning.utils import run_artifacts
 from src.piano_learning.utils.source_validation import SourceValidationError
 
 try:
@@ -129,7 +129,8 @@ def run_simplification_backend(
     simplifier: str,
     *,
     use_agent: bool = False,
-) -> Optional[str]:
+    pdf_run: run_artifacts.RunProgress | None = None,
+) -> str | Path | None:
     """
     Runs the selected simplifier backend and returns the generated MusicXML path.
     """
@@ -138,8 +139,9 @@ def run_simplification_backend(
 
         logger.info("Using simplifier backend: music21")
         return generate_simplified_musicxml_using_music21.generate_simplified_musicxml_using_music21(
-            musicxml_path,
-            out_dir,
+            str(musicxml_path),
+            str(out_dir),
+            pdf_run=pdf_run,
         )
 
     from src.piano_learning.commands import generate_simplified_musicxml_using_ai
@@ -150,10 +152,79 @@ def run_simplification_backend(
         logger.info("Using simplifier backend: openai (Responses API background mode)")
 
     return generate_simplified_musicxml_using_ai.generate_simplified_musicxml(
-        musicxml_path,
+        str(musicxml_path),
         out_dir,
         use_agent=use_agent,
+        pdf_run=pdf_run,
     )
+
+
+def generate_simplified_pdf(args: argparse.Namespace) -> None:
+    """Own the overall outcome until the renderer has produced a PDF."""
+    source = args.pdf_path or args.musicxml_path
+    if not source:
+        logger.error("Either --pdf_path or --musicxml_path must be provided.")
+        raise SystemExit(1)
+
+    simplifier = resolve_simplifier(args)
+    out_dir = args.out_dir
+    run = run_artifacts.RunProgress(pdf_path=args.pdf_path)
+    # The new summary is written only after rendering, so drop an earlier run's summary now.
+    # If this process is killed mid-render, a missing summary is better than a stale success.
+    try:
+        (Path(out_dir) / run_artifacts.RUN_SUMMARY_FILENAME).unlink(missing_ok=True)
+    except OSError:
+        logger.warning("Could not remove the previous run summary in %s.", out_dir, exc_info=True)
+    try:
+        musicxml_path = args.musicxml_path
+        if args.pdf_path:
+            run.stage = "conversion"
+            from src.piano_learning.commands import convert_pdf_to_musicxml
+
+            musicxml_path = convert_pdf_to_musicxml.convert_pdf_to_musicxml(
+                args.pdf_path, out_dir, False, 400, simplifier=simplifier
+            )
+            if not musicxml_path:
+                raise RuntimeError("Conversion produced no MusicXML.")
+
+        run.stage = "simplification"
+        simplified = run_simplification_backend(
+            musicxml_path, out_dir, simplifier, use_agent=args.use_agent, pdf_run=run
+        )
+        if not simplified:
+            raise RuntimeError("Simplification produced no MusicXML.")
+
+        run.stage = "render"
+        from src.piano_learning.commands import convert_musicxml_to_pdf
+
+        outputs = convert_musicxml_to_pdf.convert_musicxml_to_pdf(
+            str(simplified), out_dir=out_dir, convert_with_lilypond=False, convert_with_musescore=True, overwrite=True
+        )
+        if not outputs or not all(path.is_file() and path.stat().st_size for path in outputs.values()):
+            raise RuntimeError("Rendering produced no PDF.")
+        run.render = "passed"
+        run.stage = "summary"
+        run.finish(out_dir)
+    except (Exception, KeyboardInterrupt) as exc:
+        logger.exception("Error processing %s at stage=%s. Logs in %s: %s", source, run.stage, out_dir, exc)
+        # Source validation already published its detailed findings and summary.
+        if not isinstance(exc, SourceValidationError):
+            try:
+                if run.summary is None:
+                    run.summary = run_artifacts.build_run_summary(
+                        input_source="pdf" if args.pdf_path else "musicxml",
+                        input_path=str(source),
+                        stem=source.stem,
+                        simplifier=simplifier,
+                        outcome="failed",
+                        out_dir=out_dir,
+                    )
+                run.finish(out_dir, exc)
+            except Exception:
+                logger.exception("Failed to write PDF failure summary.")
+        if isinstance(exc, KeyboardInterrupt):
+            raise
+        raise SystemExit(1) from None
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -280,56 +351,8 @@ def main():
     logger.info("Logging initialized at level: %s", logging.getLevelName(log_level))
 
     if args.command == "generate_simplified_pdf":
-        out_dir = args.out_dir
-        try:
-            log_generate_simplified_pdf_context(args)
-            if not args.pdf_path and not args.musicxml_path:
-                logger.error("Either --pdf_path or --musicxml_path must be provided.")
-                exit(1)
-            if args.pdf_path:
-                from src.piano_learning.commands import convert_pdf_to_musicxml
-
-                logger.info("Using PDF for MusicXML conversion...")
-                musicxml_path = convert_pdf_to_musicxml.convert_pdf_to_musicxml(
-                    args.pdf_path, out_dir, False, 400, simplifier=resolve_simplifier(args)
-                )
-                if not musicxml_path:
-                    logger.error(f"Error converting PDF {args.pdf_path} to MusicXML. Logs can be found in {out_dir}.")
-                    exit(1)
-            else:
-                logger.info("Skipping PDF to MusicXML conversion...")
-                musicxml_path = args.musicxml_path
-
-            simplifier = resolve_simplifier(args)
-            simplified_musicxml_path = run_simplification_backend(
-                musicxml_path,
-                out_dir=out_dir,
-                simplifier=simplifier,
-                use_agent=args.use_agent,
-            )
-            if not simplified_musicxml_path:
-                logger.error(f"Error generating simplified MusicXML from {musicxml_path}. Logs can be found in {out_dir}.")
-                exit(1)
-            from src.piano_learning.commands import convert_musicxml_to_pdf
-
-            outputs = convert_musicxml_to_pdf.convert_musicxml_to_pdf(
-                simplified_musicxml_path,
-                out_dir=out_dir,
-                convert_with_lilypond=False,
-                convert_with_musescore=True,
-                overwrite=True,
-            )
-            if not outputs:
-                logger.error(f"Error generating PDFs from {simplified_musicxml_path}. Logs can be found in {out_dir}.")
-                exit(1)
-        except SourceValidationError:
-            raise SystemExit(1) from None
-        except Exception as e:
-            # Log the full traceback, not just str(e): bare exceptions like KeyError('2')
-            # are meaningless without the stack that produced them.
-            input_path = args.pdf_path or args.musicxml_path
-            logger.exception(f"Error processing {input_path}. Logs can be found in {out_dir}: {e}")
-            exit(1)
+        log_generate_simplified_pdf_context(args)
+        generate_simplified_pdf(args)
 
     elif args.command == "convert_pdf_to_musicxml":
         from src.piano_learning.commands import convert_pdf_to_musicxml
