@@ -1,13 +1,36 @@
 import logging
+import shlex
 import shutil
 from pathlib import Path
 
 from src.piano_learning.utils import audiveris
 from src.piano_learning.utils import metadata_utils
 from src.piano_learning.utils.run_artifacts import raw_export_path
+from src.piano_learning.utils.source_validation import SourceValidationError
 from src.piano_learning.utils.source_validation import validate_source
 
 logger = logging.getLogger(__name__)
+
+
+def _log_repair_command(output_path: Path, out_dir: Path) -> None:
+    """Suggest an unused sibling directory without creating repair artifacts."""
+    blocked_dir = out_dir.resolve()
+    base = blocked_dir.parent / f"{blocked_dir.name or 'output'}-repair"
+    repair_dir = base
+    attempt = 2
+    while repair_dir.exists() or repair_dir.is_symlink():
+        repair_dir = base.with_name(f"{base.name}-{attempt}")
+        attempt += 1
+
+    command = shlex.join(
+        ["python3", "main.py", "--out-dir", str(repair_dir), "repair_musicxml", str(output_path.absolute())]
+    )
+    logger.error(
+        "Try repairing the exported MusicXML from the repository root:\n%s\n"
+        "Review any candidate against the original PDF and resolve remaining findings. "
+        "Then rerun generate_simplified_pdf --musicxml_path with the reviewed score in a fresh output directory.",
+        command,
+    )
 
 
 def convert_pdf_to_musicxml(
@@ -43,7 +66,12 @@ def convert_pdf_to_musicxml(
     # Preserve the evidence even if validation stops the run. A .raw suffix also
     # keeps this copy out of Audiveris output discovery on subsequent runs.
     shutil.copyfile(output_path, raw_export_path(output_path))
-    validate_source(output_path, out_dir, simplifier, stage="conversion", pdf_path=pdf_path)
+    try:
+        validate_source(output_path, out_dir, simplifier, stage="conversion", pdf_path=pdf_path)
+    except SourceValidationError:
+        if simplifier is not None:
+            _log_repair_command(output_path, out_dir)
+        raise
 
     # Audiveris only captures title/composer when it can OCR the printed text;
     # for image-only PDFs (and when OCR is unavailable) it emits none. Backfill
