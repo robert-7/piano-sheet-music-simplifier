@@ -2,7 +2,7 @@
 # Verifies a dependency change the way a user installs it: a clean
 # `pip install -r requirements.txt`, a consistency check and the unit suite on
 # every supported Python. It is separate from pre-commit.yml so documentation
-# and source-only PRs do not pay for four extra installs. pre-commit.yml
+# and source-only PRs do not pay for five extra installs. pre-commit.yml
 # keeps the hook environments honest (see the dependency-pins hook). Keep the
 # Python matrix identical to the one in pre-commit.yml.
 #
@@ -40,7 +40,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ['3.11', '3.12', '3.13', '3.14']
+        python-version: ['3.11', '3.12', '3.13', '3.14', '3.15']
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7

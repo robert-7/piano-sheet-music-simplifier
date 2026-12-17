@@ -6,7 +6,7 @@ technical elegance. Keep source files intact.
 
 ## Local checks
 
-From the repository root, use Git, Python 3.11 through 3.14 and system Ruby with
+From the repository root, use Git, Python 3.11 through 3.15 and system Ruby with
 RubyGems (on Ubuntu install ruby-full and build-essential). Run these commands
 in a fresh checkout. Use the project virtual environment for Python and
 pre-commit commands. The first hook run downloads its dependencies.
@@ -29,7 +29,7 @@ changes such as hook updates, to verify hooks in a fresh checkout, and to
 reproduce the main branch check. When changing runtime dependencies, update the pins in `requirements.txt` and
 in both local hooks' `additional_dependencies`. `scripts/check_dependency_pins.py`
 (the `dependency-pins` hook) reports a mismatch, and the `dependencies` workflow
-runs a clean install, `pip check` and the unit suite on Python 3.11 through 3.14,
+runs a clean install, `pip check` and the unit suite on Python 3.11 through 3.15,
 plus a Pyright pass, for any PR touching `requirements.txt`. Follow
 [dependency updates](docs/TESTING.md#dependency-updates) for the extra checks
 that packages affecting score output need.

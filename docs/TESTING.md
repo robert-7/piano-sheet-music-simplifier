@@ -76,7 +76,7 @@ What CI runs for a PR that changes `requirements.txt`:
 
 | Check | What it verifies |
 | --- | --- |
-| `dependencies` workflow, Python 3.11 to 3.14 | A clean `pip install -r requirements.txt`, the resolved `pip freeze` list, `pip check` and the verbose unit suite. Any failure fails that Python version's job |
+| `dependencies` workflow, Python 3.11 to 3.15 | A clean `pip install -r requirements.txt`, the resolved `pip freeze` list, `pip check` and the verbose unit suite. Any failure fails that Python version's job |
 | `dependencies` workflow, type check | The `pyright` hook on all of `src/` with the pinned packages. The `pre-commit` workflow skips it on a PR that changes no Python file |
 | `pre-commit` workflow | `dependency-pins` (copies agree) and `unittests` (the hook environment resolves and passes), on each Python version |
 | `coverage` | The suite under coverage on 3.13 |
@@ -116,8 +116,8 @@ metadata can vary).
 | `Jinja2` | Rendering the prompt templates | The `--manual` prompt render above |
 | `python-dotenv` | Loading `.env` | `test_openai_utils`, and a run with a `.env` that sets `LOG_LEVEL` |
 
-Record any version of Python 3.11 to 3.14 that you could not run locally. CI
-covers the clean install on all four.
+Record any version of Python 3.11 to 3.15 that you could not run locally. CI
+covers the clean install on all five.
 
 ### End-to-end checks
 

@@ -2,7 +2,7 @@
 
 ## Local MusicXML workflow
 
-Use Python 3.11 through 3.14. For an Ubuntu system whose default Python is in
+Use Python 3.11 through 3.15. For an Ubuntu system whose default Python is in
 that range, install Python and virtual environment support.
 
 ```shell
