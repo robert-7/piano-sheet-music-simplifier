@@ -62,3 +62,16 @@ artifact documentation when changing flags, outputs, or run diagnostics.
 * Register artifacts in `ARTIFACT_SPECS` in `run_artifacts.py`. Preserve filenames
   consumed by `compare_runs` and `run_e2e.sh`. See [debugging](docs/DEBUGGING.md).
 * Follow [documentation conventions](docs/DOCUMENTING.md) for comments and docstrings.
+
+## Reusable workflows
+
+In Codex, use the examples below with the relevant issue, PR or change.
+Claude Code finds the same skills through symlinks in `.claude/skills/`, so
+`/review-pr` works there too. Another client can read and follow the linked
+file directly. Edit each workflow only in its SKILL.md under `.agents/skills/`
+and do not copy it here.
+
+* [Implement an issue](.agents/skills/implement-issue/SKILL.md) with `$implement-issue #126`.
+* [Review a PR](.agents/skills/review-pr/SKILL.md) with `$review-pr #127`.
+* [Verify score changes](.agents/skills/verify-score-changes/SKILL.md) with
+  `$verify-score-changes compare this branch with origin/main`.
