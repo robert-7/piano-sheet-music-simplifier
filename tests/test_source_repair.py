@@ -306,3 +306,55 @@ class SourceRepairTests(unittest.TestCase):
         self.run_cli(self.source)
         self.assertEqual(len(self.read("source_repair.json")["edits"]), 1)
         self.assertEqual(self.read("run_summary.json")["repair"]["unresolved"], 0)
+
+    def test_inline_markup_cannot_hide_overfull_duration(self):
+        for index, markup in enumerate(("<!--split-->", "<?scan split?>")):
+            with self.subTest(markup=markup):
+                self.out = self.root / str(index)
+                bar = BAR.replace("<duration>4</duration>", f"<duration>4{markup}0</duration>")
+                self.source.write_text(score(bar))
+                self.run_cli(self.source, 1)
+                for filename in ("source_validation_report.json", "candidate_validation_report.json"):
+                    report = self.read(filename)
+                    self.assertIn("overfull_measure", report["ruleCounts"])
+                    self.assertEqual(report["status"], "error")
+                candidate = self.out / "Song_candidate.musicxml"
+                self.assertIn(markup, candidate.read_text())
+                self.assertEqual(ET.parse(candidate).findtext(".//forward/duration"), "40")
+
+    def test_split_voice_cannot_authorize_a_beam_removal(self):
+        other_voice = TONE.replace("<voice>1</voice>", "<voice>1<!--split-->2</voice>")
+        self.source.write_text(score(BAR.replace(TONE, other_voice)))
+        self.run_cli(self.source, 1)
+        log = self.read("source_repair.json")
+        self.assertEqual(log["edits"], [])
+        self.assertEqual(log["ruleCounts"]["uncertain_chord_beam"], 1)
+        self.assertEqual(log["unresolved"][0]["voice"], "12")
+
+    def test_log_alias_cannot_change_the_original(self):
+        original = self.source.read_bytes()
+        for kind in ("symlink", "hardlink"):
+            with self.subTest(kind=kind):
+                self.out = self.root / kind
+                self.out.mkdir()
+                log = self.out / "piano_learning.log"
+                if kind == "symlink":
+                    log.symlink_to(self.source)
+                else:
+                    log.hardlink_to(self.source)
+                result = self.run_cli(self.source, 1)
+                self.assertEqual(self.source.read_bytes(), original)
+                self.assertIn("piano_learning.log", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertEqual(list(self.out.iterdir()), [log])
+
+    def test_summary_counts_unresolved_findings_beyond_detail_limit(self):
+        missing_bass = BAR.replace(BASS, "").replace(TONE, "")
+        self.source.write_text(score(missing_bass * (MAX_FINDINGS + 1)))
+        self.run_cli(self.source, 1)
+        log = self.read("source_repair.json")
+        self.assertTrue(log["truncated"])
+        self.assertEqual(len(log["unresolved"]), MAX_FINDINGS)
+        summary = self.read("run_summary.json")
+        self.assertEqual(summary["repair"]["unresolved"], MAX_FINDINGS + 1)
+        self.assertEqual(summary["repair"]["unresolved"], summary["validation"]["findings"])

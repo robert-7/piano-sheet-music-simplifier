@@ -9,6 +9,7 @@ from typing import Any
 from typing import NamedTuple
 
 from src.piano_learning.utils.musicxml_values import positive_decimal
+from src.piano_learning.utils.musicxml_values import scalar_text
 
 _BEAM_LEVELS = "12345678"
 _BEAM_VALUES = ("begin", "continue", "end", "forward hook", "backward hook")
@@ -57,14 +58,14 @@ def _positive_duration(text: str) -> bool:
 
 
 def _pitched(note: ET.Element) -> bool:
-    duration = note.findtext("duration", "").strip()
+    duration = scalar_text(note.find("duration")).strip()
     return (
         note.find("grace") is None
         and note.find("rest") is None
         and note.find("cue") is None
         and note.find("unpitched") is None
-        and bool(note.findtext("pitch/step"))
-        and bool(note.findtext("pitch/octave"))
+        and bool(scalar_text(note.find("pitch/step")))
+        and bool(scalar_text(note.find("pitch/octave")))
         and _positive_duration(duration)
         and all(len(note.findall(tag)) <= 1 for tag in ("pitch", "duration", "voice", "staff", "chord"))
     )
@@ -72,7 +73,7 @@ def _pitched(note: ET.Element) -> bool:
 
 def _staff(note: ET.Element) -> int | str:
     """Report the staff as a number, like the other rules, unless the text is not a plain integer."""
-    text = note.findtext("staff", "1").strip()
+    text = scalar_text(note.find("staff"), "1").strip()
     return int(text) if text.isascii() and text.isdecimal() else text
 
 
@@ -92,11 +93,14 @@ def _levels(note: ET.Element) -> dict[str, ET.Element] | None:
 
 def _same_slot(lead: ET.Element, tone: ET.Element) -> bool:
     """Require the same voice, staff, duration and type, each present on both notes or neither."""
-    for tag, default in (("voice", "1"), ("staff", "1"), ("duration", ""), ("type", "")):
-        value = lead.findtext(tag, default)
-        if (lead.find(tag) is None) != (tone.find(tag) is None):
+    for tag in ("voice", "staff", "duration", "type"):
+        left, right = lead.find(tag), tone.find(tag)
+        if (left is None) != (right is None):
             return False
-        if value != tone.findtext(tag, default) or (tag != "type" and not value.strip()):
+        if left is None:
+            continue
+        value = scalar_text(left)
+        if not value.strip() or value != scalar_text(right):
             return False
     return True
 
@@ -141,7 +145,7 @@ def inspect_chord_beams(
             location,
             noteIndex=note_index,
             staff=_staff(note),
-            voice=note.findtext("voice", "1"),
+            voice=scalar_text(note.find("voice"), "1"),
         )
         if not reference or not levels or not _levels_agree(levels, reference):
             yield dict(

@@ -23,6 +23,7 @@ from src.piano_learning.utils import run_artifacts
 from src.piano_learning.utils.chord_beams import BeamPlan
 from src.piano_learning.utils.chord_beams import inspect_chord_beams
 from src.piano_learning.utils.musicxml_values import positive_decimal
+from src.piano_learning.utils.musicxml_values import scalar_text
 
 MAX_SCORE_BYTES = 32 * 1024 * 1024
 MAX_MANIFEST_BYTES = 64 * 1024
@@ -120,8 +121,8 @@ def _meter(time: ET.Element) -> Fraction | None:
         return None
     total = Fraction(0)
     for beats, unit in zip(time.findall("beats"), time.findall("beat-type"), strict=True):
-        for count in (beats.text or "").split("+"):
-            total += 4 * positive_decimal(count) / positive_decimal(unit.text)
+        for count in scalar_text(beats).split("+"):
+            total += 4 * positive_decimal(count) / positive_decimal(scalar_text(unit))
     if not total:
         raise ValueError("Missing time signature values")
     return total
@@ -167,11 +168,11 @@ class _PartState:
     def update(self, attributes: ET.Element) -> None:
         if attributes.find("divisions") is not None:
             try:
-                self.divisions = positive_decimal(attributes.findtext("divisions"))
+                self.divisions = positive_decimal(scalar_text(attributes.find("divisions")))
             except ValueError as exc:
                 raise ValueError(f"Invalid divisions ({exc})") from exc
         if attributes.find("staves") is not None:
-            self.staves = _staff_number(attributes.findtext("staves", ""), "staves")
+            self.staves = _staff_number(scalar_text(attributes.find("staves")), "staves")
         for time in attributes.findall("time"):
             try:
                 meter = _meter(time)
@@ -214,9 +215,9 @@ def _check_measure(
             continue
         if event.tag not in ("note", "backup", "forward"):
             continue
-        staff = _staff_number(event.findtext("staff", "1"), "staff")
+        staff = _staff_number(scalar_text(event.find("staff"), "1"), "staff")
         chord = event.find("chord") is not None
-        voice = event.findtext("voice") or (anchor[0] if chord and anchor else "1")
+        voice = scalar_text(event.find("voice")) or (anchor[0] if chord and anchor else "1")
         if event.tag == "note":
             seen.add(staff)
             grace = event.find("grace") is not None
@@ -228,7 +229,7 @@ def _check_measure(
                 continue
         if state.divisions is None:
             raise ValueError(f"Missing divisions before measure {measure.get('number')}")
-        raw = event.findtext("duration")
+        raw = scalar_text(event.find("duration")) or None
         try:
             duration = positive_decimal(raw) / state.divisions
         except ValueError as exc:

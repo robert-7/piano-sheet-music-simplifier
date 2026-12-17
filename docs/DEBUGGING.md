@@ -65,8 +65,8 @@ python main.py --out-dir user/output/review repair_musicxml user/input/Song.musi
 1. Open `run_summary.json` and follow the links to the original
    `source_validation_report.json`, `source_repair.json` and
    `candidate_validation_report.json`. Its `repair` block counts the edits and
-   unresolved questions and gives the original report's status. An aborted source
-   scan leaves no candidate.
+   all unresolved findings, even when the log shows only the first 500 details.
+   It also gives the original report's status. An aborted source scan leaves no candidate.
 1. Compare `Song_candidate.musicxml` with the page. Each edit records the part,
    printed measure label, one-based measure and note positions, staff, voice,
    beam level, before and after values and reason. A null after value means the

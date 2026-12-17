@@ -117,7 +117,7 @@ def repair_musicxml(path: Path, out_dir: Path) -> Path:
     error = None
     if not passed:
         error = f"{diagnostic(report, files[report_role])}. Edit log and questions: {log_path}"
-    repair = dict(edits=len(edits), unresolved=len(unresolved), sourceStatus=original["status"])
+    repair = dict(edits=len(edits), unresolved=report["findingCount"], sourceStatus=original["status"])
     _write_summary(path, out_dir, roles, report, files[report_role], repair, error)
     if error:
         # Findings that need a reviewer are expected; only errors are failures.

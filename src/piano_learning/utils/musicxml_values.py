@@ -2,7 +2,20 @@
 from __future__ import annotations
 
 import re
+import xml.etree.ElementTree as ET
 from fractions import Fraction
+
+
+def scalar_text(element: ET.Element | None, default: str = "") -> str:
+    """Read a MusicXML value without treating comments or processing instructions as data."""
+    if element is None:
+        return default
+    # The repair parser keeps markup for serialization. ElementTree stores text
+    # following each comment or instruction in its tail, outside element.text.
+    text = element.text or ""
+    if not len(element):
+        return text
+    return text + "".join(child.tail or "" for child in element if not isinstance(child.tag, str))
 
 
 def positive_decimal(value: str | None) -> Fraction:
