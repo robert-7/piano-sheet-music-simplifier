@@ -55,6 +55,13 @@ run summary links to the source report even when validation blocks the run.
 
 ## Review an OMR repair
 
+Run this optional step on a MusicXML or MXL file, including the export from
+`convert_pdf_to_musicxml`. Use a fresh directory for each attempt.
+
+```bash
+python main.py --out-dir user/output/review repair_musicxml user/input/Song.musicxml
+```
+
 When `generate_simplified_pdf --pdf_path` stops at source validation after
 recognition, the log includes a shell-quoted repair command for the actual
 export and a fresh sibling output directory. Run it from the repository root
@@ -62,13 +69,6 @@ in a POSIX shell. Review any candidate against the original PDF, resolve
 remaining findings and resume with `generate_simplified_pdf --musicxml_path`
 pointing to the reviewed score in a new output directory. Validation still
 blocks simplification until that score passes.
-
-Run this optional step on a MusicXML or MXL file, including the export from
-`convert_pdf_to_musicxml`. Use a fresh directory for each attempt.
-
-```bash
-python main.py --out-dir user/output/review repair_musicxml user/input/Song.musicxml
-```
 
 1. Open `run_summary.json` and follow the links to the original
    `source_validation_report.json`, `source_repair.json` and

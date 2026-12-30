@@ -1,4 +1,5 @@
 import logging
+import os
 import shlex
 import shutil
 from pathlib import Path
@@ -15,17 +16,19 @@ logger = logging.getLogger(__name__)
 def _log_repair_command(output_path: Path, out_dir: Path) -> None:
     """Suggest an unused sibling directory without creating repair artifacts."""
     blocked_dir = out_dir.resolve()
-    base = blocked_dir.parent / f"{blocked_dir.name or 'output'}-repair"
+    base = blocked_dir.parent / f"{blocked_dir.name}-repair"
     repair_dir = base
     attempt = 2
-    while repair_dir.exists() or repair_dir.is_symlink():
+    # lexists() is True for dangling symlinks and, unlike exists(), never raises OSError
+    # (for example ENAMETOOLONG on Python 3.11 and 3.12), which would mask the validation error.
+    while os.path.lexists(repair_dir):
         repair_dir = base.with_name(f"{base.name}-{attempt}")
         attempt += 1
 
     command = shlex.join(
-        ["python3", "main.py", "--out-dir", str(repair_dir), "repair_musicxml", str(output_path.absolute())]
+        ["python3", "main.py", "--out-dir", str(repair_dir), "repair_musicxml", str(output_path.resolve())]
     )
-    logger.error(
+    logger.warning(
         "Try repairing the exported MusicXML from the repository root:\n%s\n"
         "Review any candidate against the original PDF and resolve remaining findings. "
         "Then rerun generate_simplified_pdf --musicxml_path with the reviewed score in a fresh output directory.",
@@ -69,6 +72,7 @@ def convert_pdf_to_musicxml(
     try:
         validate_source(output_path, out_dir, simplifier, stage="conversion", pdf_path=pdf_path)
     except SourceValidationError:
+        # Standalone conversion (no simplifier) has no simplification run to resume.
         if simplifier is not None:
             _log_repair_command(output_path, out_dir)
         raise

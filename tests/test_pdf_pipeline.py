@@ -133,7 +133,7 @@ class PdfPipelineTests(unittest.TestCase):
     def test_blocked_pdf_suggests_repair_of_the_actual_export(self):
         self.out = self.source.parent / "blocked run"
         self.out.mkdir()
-        existing_repair = self.out.with_name("blocked run-repair")
+        existing_repair = self.out.resolve().with_name("blocked run-repair")
         export = self.out / "Pianist's score.xml"
         self.argv = [main.__file__, "--out-dir", str(self.out), "generate_simplified_pdf",
                      "--pdf_path", str(self.source.with_suffix(".pdf"))]
@@ -145,7 +145,7 @@ class PdfPipelineTests(unittest.TestCase):
                 expected_repair = existing_repair
                 if status == "error":
                     existing_repair.mkdir()
-                    expected_repair = self.out.with_name("blocked run-repair-2")
+                    expected_repair = self.out.resolve().with_name("blocked run-repair-2")
                 argv = [*self.argv, "--simplifier", backend]
                 export.write_text(score(f'<measure number="1">{METER}{events}</measure>'), encoding="utf-8")
                 result = convert_pdf_to_musicxml.audiveris.ConversionResult(
@@ -173,7 +173,7 @@ class PdfPipelineTests(unittest.TestCase):
                 tokens = shlex.split(commands[0])
                 args = main.build_parser().parse_args(tokens[2:])
                 self.assertEqual(args.command, "repair_musicxml")
-                self.assertEqual(args.musicxml_path, export)
+                self.assertEqual(args.musicxml_path, export.resolve())
                 self.assertEqual(args.out_dir, expected_repair)
                 self.assertFalse(args.out_dir.exists())
                 self.assertIn("generate_simplified_pdf --musicxml_path", message)
@@ -186,6 +186,22 @@ class PdfPipelineTests(unittest.TestCase):
                 self.assertEqual(summary["export"], "not_run")
                 self.assertEqual(summary["render"], "not_run")
                 self.assertEqual(export.with_suffix(".xml.raw").read_bytes(), export.read_bytes())
+
+    def test_no_repair_suggestion_when_musicxml_source_is_blocked(self):
+        self.source.write_text(score(f'<measure number="1">{METER}{TREBLE + TREBLE + BASS}</measure>'), encoding="utf-8")
+        with (
+            mock.patch.object(sys, "argv", self.argv),
+            mock.patch.object(main.logging, "basicConfig"),
+            mock.patch.object(main.logging, "FileHandler"),
+            self.assertLogs(level="WARNING") as logs,
+            self.assertRaises(SystemExit) as raised,
+        ):
+            main.main()
+        self.assertEqual(raised.exception.code, 1)
+        message = "\n".join(logs.output)
+        self.assertIn("overfull_measure", message)
+        self.assertNotIn("repair_musicxml", message)
+        self.assertEqual(self.read("source_validation_report.json")["status"], "error")
 
     def test_no_repair_suggestion_when_audiveris_fails(self):
         self.argv[-2:] = ["--pdf_path", str(self.source.with_suffix(".pdf"))]
