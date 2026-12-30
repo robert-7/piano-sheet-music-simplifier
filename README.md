@@ -2,6 +2,18 @@
 
 ## Getting Set Up
 
+With Docker Compose and GNU Make, put your score in `user/input/` and run
+these commands from the repository root.
+
+```shell
+make build
+make pdf INPUT="user/input/My Song.pdf"
+```
+
+Run `make` to see all [Docker shortcuts](docs/SETUP.md#docker-shortcuts).
+If recognition produces a score that fails validation, use `make fix-score`
+on the MusicXML export and [review the candidate](docs/DEBUGGING.md#review-an-omr-repair).
+
 See [setup](docs/SETUP.md) for local and Docker instructions. With the project
 environment active and an existing MusicXML score in `user/input/`, you can
 simplify it locally without credentials or PDF tools.
