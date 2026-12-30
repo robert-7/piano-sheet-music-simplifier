@@ -135,17 +135,24 @@ cursor and checks the whole staged score before replacing the local candidate.
 
 * Use a PDF up to 10 MiB and at most 12 affected bars in a single unnamespaced
   two-staff part. Use regular measures with integer divisions and a shared meter.
+  A bar with timed sixteenth notes needs `divisions` of at least 4. Audiveris often
+  exports `divisions` of 2, so such a proposal is rejected. Repair that bar by hand.
 * Each replacement has one sequential voice. Notes, chords, rests, single
   augmentation dots and sixteenth grace notes are supported. Review ties,
   tuplets, lyrics, mid-bar markings and fully silent replacements manually.
 * Inspect `repair.ai` in `run_summary.json` and the `ai_staff_repair` entries in
   `source_repair.json`. They show the outcome, staff, before and after events
-  and the model's evidence. On rejection the local candidate and questions
+  and the model's evidence. `ai.status` is `applied`, `rejected` or `skipped`.
+  A `reason` explains a rejection or skip. `requested` says whether the PDF was
+  sent. A rejection records the exception class and any HTTP status, never the
+  provider's message. On rejection the local candidate and questions
   remain available. The command exits nonzero when findings remain.
-* Compare every changed staff with the page before simplifying. A passing
-  rhythm check cannot confirm the pitches. Replacement staves can lose
-  engraving details such as beams and slurs. A missed ornament in a bar
-  without findings stays outside this repair.
+* An applied repair sets `requiresHumanReview` and logs a warning that names each
+  changed measure index and staff. Compare every changed staff with the page
+  before simplifying. A passing rhythm check cannot confirm the pitches.
+  Replacement staves can lose engraving details such as beams and slurs. Grace
+  notes are written at cue size. A missed ornament in a bar without findings
+  stays outside this repair.
 
 ## The artifact map
 

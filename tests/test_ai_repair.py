@@ -18,11 +18,11 @@ from src.piano_learning.commands.repair_musicxml import repair_musicxml
 from src.piano_learning.utils import ai_repair as ai
 from src.piano_learning.utils.source_validation import check_source
 from src.piano_learning.utils.source_validation import SourceValidationError
+from tests.source_fixtures import BAR
 from tests.source_fixtures import BASS
 from tests.source_fixtures import METER
 from tests.source_fixtures import score
 from tests.source_fixtures import TREBLE
-from tests.test_source_repair import BAR
 
 BACK = "<backup><duration>6</duration></backup>"
 MISSING = f'<measure number="7">{METER}{TREBLE}{BACK}</measure>'
@@ -123,9 +123,13 @@ class AIRepairTests(unittest.TestCase):
         with (
             mock.patch.dict(os.environ, OPENAI_API_KEY="test"),
             mock.patch.object(ai.openai_utils, "build_openai_client", return_value=client),
+            self.assertLogs(level="INFO") as logs,
         ):
             self.run_cli()
 
+        text_log = "\n".join(logs.output)
+        self.assertIn("to api.openai.com for review", text_log)
+        self.assertIn("changed measure index 1 staff 2", text_log)
         (request,) = requests
         self.assertFalse(request["store"])
         self.assertTrue(request["text"]["format"]["strict"])
@@ -136,7 +140,10 @@ class AIRepairTests(unittest.TestCase):
         self.assertEqual((target["measure_index"], target["staves"]), (1, {"2": []}))
         self.assertEqual(self.source.read_bytes(), original)
         self.assertEqual(self.read("candidate_validation_report.json")["status"], "passed")
-        self.assertEqual(self.read("run_summary.json")["repair"]["ai"]["status"], "applied")
+        applied = self.read("run_summary.json")["repair"]["ai"]
+        self.assertEqual((applied["status"], applied["requested"]), ("applied", True))
+        self.assertTrue(applied["requiresHumanReview"])
+        self.assertEqual(self.read("source_repair.json")["ai"], applied)
         (edit,) = self.read("source_repair.json")["edits"]
         self.assertEqual(edit["before"], [])
         self.assertEqual(edit["after"][0]["step"], "A")
@@ -196,8 +203,21 @@ class AIRepairTests(unittest.TestCase):
                 self.out.mkdir()
                 self.source.write_text(score(bars))
                 self.run_cli()
-                self.assertEqual(self.read("source_repair.json")["ai"]["status"], "skipped")
+                skipped = self.read("source_repair.json")["ai"]
+                self.assertEqual((skipped["status"], skipped["requested"]), ("skipped", False))
+                self.assertIn("already passed", skipped["reason"])
             request.assert_not_called()
+
+    def test_skip_reason_when_the_source_yields_no_candidate(self):
+        self.source.write_text("<score-partwise><part>")
+        with mock.patch.object(ai, "request_plan") as request, self.assertLogs(level="INFO") as logs:
+            with self.assertRaises(SourceValidationError):
+                self.run_cli()
+        request.assert_not_called()
+        skipped = self.read("source_repair.json")["ai"]
+        self.assertEqual((skipped["status"], skipped["requested"]), ("skipped", False))
+        self.assertIn("no AI repair was attempted", skipped["reason"])
+        self.assertIn("--ai-pdf not used", "\n".join(logs.output))
 
     def test_grace_pair_uses_inherited_key_without_consuming_a_beat(self):
         header = METER.replace("<time>", "<key><fifths>-2</fifths></key><time>")
@@ -213,6 +233,7 @@ class AIRepairTests(unittest.TestCase):
         self.assertEqual([n.findtext("accidental") for n in (a, b, c, d)], ["natural", None, "flat", None])
         self.assertEqual([n.findtext("duration") for n in (a, b, c, d)], [None, None, "4", "2"])
         self.assertEqual([n.findtext("beam[@number='2']") for n in (a, b)], ["begin", "end"])
+        self.assertEqual([n.find("type").get("size") for n in (a, b, c, d)], ["cue", "cue", None, None])
 
     def test_rejected_plans_keep_the_local_candidate_and_questions(self):
         invalid = [
@@ -247,9 +268,14 @@ class AIRepairTests(unittest.TestCase):
     def test_mixed_valid_and_invalid_edits_never_partially_publish(self):
         self.source.write_text(score(MISSING + MISSING))
         proposal = plan(change(), change(2, events=[event("D3")]))
+        offline = self.root / "offline"
+        offline.mkdir()
+        with self.assertRaises(SourceValidationError):
+            repair_musicxml(self.source, offline)
         with mock.patch.object(ai, "request_plan", return_value=proposal):
             with self.assertRaises(SourceValidationError):
                 self.run_cli()
+        self.assertEqual(self.candidate.read_bytes(), (offline / self.candidate.name).read_bytes())
         self.assertEqual(check_source(self.candidate)["findingCount"], 2)
         self.assertEqual(self.read("source_repair.json")["edits"], [])
 
@@ -261,7 +287,9 @@ class AIRepairTests(unittest.TestCase):
             with self.assertRaises(SourceValidationError):
                 self.run_cli()
             build.assert_not_called()
-            self.assertIn("OPENAI_API_KEY", self.read("source_repair.json")["ai"]["reason"])
+            ai_log = self.read("source_repair.json")["ai"]
+            self.assertIn("OPENAI_API_KEY", ai_log["reason"])
+            self.assertEqual((ai_log["status"], ai_log["requested"]), ("rejected", False))
         self.out = self.root / "incomplete"
         with (
             mock.patch.dict(os.environ, OPENAI_API_KEY="test"),
@@ -272,7 +300,9 @@ class AIRepairTests(unittest.TestCase):
             response.output_parsed = plan(change())
             with self.assertRaises(SourceValidationError):
                 self.run_cli()
-            self.assertIn("no complete", self.read("source_repair.json")["ai"]["reason"])
+            ai_log = self.read("source_repair.json")["ai"]
+            self.assertIn("no complete", ai_log["reason"])
+            self.assertTrue(ai_log["requested"])
 
     def test_model_cannot_inject_xml_or_unknown_keys(self):
         with self.assertRaises(ValidationError):
@@ -289,9 +319,39 @@ class AIRepairTests(unittest.TestCase):
                 self.run_cli()
         summary = self.read("run_summary.json")
         self.assertEqual(summary["outcome"], "failed")
-        self.assertIn("OpenAI repair failed", summary["repair"]["ai"]["reason"])
+        self.assertIn("OpenAI repair failed (RuntimeError)", summary["repair"]["ai"]["reason"])
+        self.assertTrue(summary["repair"]["ai"]["requested"])
         for path in self.out.iterdir():
             self.assertNotIn("secret-test-value", path.read_text())
+
+    def test_http_status_is_reported_without_the_provider_message(self):
+        failure = type("RateLimited", (RuntimeError,), {"status_code": 429})("secret-test-value")
+        with (
+            mock.patch.dict(os.environ, OPENAI_API_KEY="secret-test-value"),
+            mock.patch.object(ai.openai_utils, "build_openai_client", side_effect=failure),
+        ):
+            with self.assertRaises(SourceValidationError):
+                self.run_cli()
+        self.assertIn("(RateLimited, HTTP 429)", self.read("source_repair.json")["ai"]["reason"])
+        for path in self.out.iterdir():
+            self.assertNotIn("secret-test-value", path.read_text())
+
+    def test_unexpected_local_failure_still_writes_every_artifact(self):
+        with mock.patch.object(ai, "repair_candidate", side_effect=KeyError("secret-test-value")):
+            with self.assertRaises(SourceValidationError):
+                self.run_cli()
+        ai_log = self.read("source_repair.json")["ai"]
+        self.assertEqual((ai_log["status"], ai_log["requested"]), ("rejected", False))
+        self.assertIn("KeyError", ai_log["reason"])
+        self.assertNotIn("secret-test-value", json.dumps(ai_log))
+        self.assertEqual(self.read("run_summary.json")["repair"]["ai"], ai_log)
+        self.assertEqual(check_source(self.candidate)["ruleCounts"], {"missing_staff_events": 1})
+
+    def test_staves_to_rewrite_leaves_the_flagged_set_untouched(self):
+        bar = ET.fromstring(f'<measure number="1">{OVER}<backup><duration>8</duration></backup>{BASS_NOTE}</measure>')
+        flagged = {1}
+        self.assertEqual(ai._staves_to_rewrite(bar, 6, flagged), {1, 2})
+        self.assertEqual(flagged, {1})
 
     def test_revalidation_failure_rolls_back_all_changes(self):
         with (
@@ -302,6 +362,7 @@ class AIRepairTests(unittest.TestCase):
                 self.run_cli()
         self.assertEqual(check_source(self.candidate)["ruleCounts"], {"missing_staff_events": 1})
         self.assertEqual(self.read("source_repair.json")["edits"], [])
+        self.assertTrue(self.read("source_repair.json")["ai"]["requested"])
 
     def test_unsupported_score_or_invalid_pdf_never_contacts_provider(self):
         with mock.patch.object(ai.openai_utils, "build_openai_client") as build:
@@ -309,6 +370,7 @@ class AIRepairTests(unittest.TestCase):
             with self.assertRaises(SourceValidationError):
                 self.run_cli()
             self.assertIn("valid PDF", self.read("source_repair.json")["ai"]["reason"])
+            self.assertFalse(self.read("source_repair.json")["ai"]["requested"])
             self.out = self.root / "second"
             self.out.mkdir()
             self.pdf.write_bytes(b"%PDF-1.7")

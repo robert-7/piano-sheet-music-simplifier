@@ -153,7 +153,7 @@ def _check_alignment(parts: list[ET.Element], findings: _Findings) -> None:
             break
 
 
-def _staff_number(text: str, name: str) -> int:
+def staff_number(text: str, name: str) -> int:
     if not re.fullmatch(r"[0-9]{1,3}", text.strip()) or not 1 <= int(text) <= 128:
         raise ValueError(f"Invalid {name}, expected 1 to 128")
     return int(text)
@@ -174,14 +174,14 @@ class PartState:
             except ValueError as exc:
                 raise ValueError(f"Invalid divisions ({exc})") from exc
         if attributes.find("staves") is not None:
-            self.staves = _staff_number(scalar_text(attributes.find("staves")), "staves")
+            self.staves = staff_number(scalar_text(attributes.find("staves")), "staves")
         for time in attributes.findall("time"):
             try:
                 meter = _meter(time)
             except ValueError as exc:
                 raise ValueError("Invalid time signature beats or beat-type") from exc
             if "number" in time.attrib:
-                self.meters[_staff_number(time.attrib["number"], "time number")] = meter
+                self.meters[staff_number(time.attrib["number"], "time number")] = meter
             else:
                 self.meters = {0: meter}
 
@@ -217,7 +217,7 @@ def _check_measure(
             continue
         if event.tag not in ("note", "backup", "forward"):
             continue
-        staff = _staff_number(scalar_text(event.find("staff"), "1"), "staff")
+        staff = staff_number(scalar_text(event.find("staff"), "1"), "staff")
         chord = event.find("chord") is not None
         voice = scalar_text(event.find("voice")) or (anchor[0] if chord and anchor else "1")
         if event.tag == "note":
