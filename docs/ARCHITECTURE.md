@@ -18,6 +18,8 @@ flowchart LR
     V -. findings .-> VR[Source validation report]
     V -. repair_musicxml .-> RC[Candidate and repair log]
     RC -- revalidate candidate --> RV{Candidate validation}
+    RV -. eligible findings with PDF .-> AP[PDF transcription plan]
+    AP -- validate and stage locally --> RV
     RV -- passed; reviewer supplies the candidate as new input --> A2
     RC -. repair summary .-> S
     V -- passed --> OK[Checked score]
@@ -70,6 +72,7 @@ flowchart LR
     %% Show tool involvement (informational)
     A1 -. uses .-> W
     P -. optional .-> X
+    AP -. one request .-> X
     D  -. uses .-> Y
     D  -. optional .-> Z
 ```
@@ -95,9 +98,15 @@ and rerun with the corrected file.
 
 Secondary chord tones that repeat a beam start, or carry a beam the lead note does not
 support, also stop those commands for review. The opt-in `repair_musicxml` command removes
-only a duplicate start that the lead note proves. It never edits the input. It writes a
+a duplicate start only when the lead note proves it. It never edits the input. It writes a
 separate candidate, revalidates it and records each edit and each unresolved question.
-A candidate re-enters the pipeline as ordinary input, so the normal gate checks it again.
+With [`--ai-pdf`](DEBUGGING.md#pdf-assisted-repair), unresolved timing and
+staff findings can trigger a structured OpenAI transcription request. Local
+code limits the changes to damaged staves in flagged bars, checks exact
+durations and only publishes a fully revalidated candidate. A failed proposal
+leaves the beam-only result in place. This repair plan is independent of the
+left-hand simplification plan. A reviewer selects the candidate as ordinary
+input so the normal gate checks it again.
 
 ## Hand (staff) detection and output validation
 

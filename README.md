@@ -34,6 +34,15 @@ It writes a separate candidate and stops before simplification.
 python main.py --out-dir user/output/review repair_musicxml user/input/Your_Score.musicxml
 ```
 
+If overfull bars or a missing staff remain, you can ask OpenAI to read the
+[original PDF for those measures](docs/DEBUGGING.md#pdf-assisted-repair).
+This option sends the entire PDF and affected measure data to OpenAI and
+may incur charges. The default repair stays offline.
+
+```shell
+make fix-score INPUT=user/input/Song.xml ARGS="--ai-pdf user/input/Song.pdf"
+```
+
 ## Contributing
 
 Follow the [contributor guide](AGENTS.md) for development setup, local checks,

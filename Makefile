@@ -30,6 +30,7 @@ help:
 	  '' \
 	  'Use paths under user/. Outputs default to a new timestamp under user/output/.' \
 	  'make fix-score INPUT="user/input/My Song.mxl" OUT=user/output/review' \
+	  'make fix-score INPUT=user/input/Song.xml ARGS="--ai-pdf user/input/Song.pdf" (sends PDF to OpenAI)' \
 	  'make simplify INPUT=user/input/Song.musicxml ARGS="--simplifier openai --manual"'
 
 build:

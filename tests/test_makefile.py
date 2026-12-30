@@ -53,6 +53,10 @@ class MakefileTests(unittest.TestCase):
         result = self.invoke("convert", f"INPUT={path}", "ARGS=--rasterize --dpi 300")
         self.assertEqual(result.stdout.splitlines(), RUN + ["convert_pdf_to_musicxml", path, "--rasterize", "--dpi", "300"])
 
+    def test_repair_can_opt_in_to_pdf_transcription(self):
+        result = self.invoke("fix-score", "INPUT=music.xml", "ARGS=--ai-pdf original.pdf")
+        self.assertEqual(result.stdout.splitlines(), RUN + ["repair_musicxml", "music.xml", "--ai-pdf", "original.pdf"])
+
     def test_two_path_commands(self):
         result = self.invoke("apply-plan", "INPUT=a.xml", "PLAN=my plan.json")
         self.assertEqual(result.stdout.splitlines(), RUN + ["apply_simplification_plan", "a.xml", "my plan.json"])

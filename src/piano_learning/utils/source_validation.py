@@ -160,7 +160,9 @@ def _staff_number(text: str, name: str) -> int:
 
 
 @dataclass
-class _PartState:
+class PartState:
+    """Track the inherited meter, divisions and staff count of one part."""
+
     divisions: Fraction | None = None
     staves: int = 1
     meters: dict[int, Fraction | None] = field(default_factory=dict)
@@ -185,7 +187,7 @@ class _PartState:
 
 
 def _check_part(part: ET.Element, findings: _Findings, plan: BeamPlan | None) -> None:
-    state = _PartState()
+    state = PartState()
     for index, measure in enumerate(part.findall("measure"), 1):
         location = dict(part=part.get("id"), measure=measure.get("number"), measureIndex=index)
         for finding in inspect_chord_beams(measure, location, plan):
@@ -200,7 +202,7 @@ def _check_part(part: ET.Element, findings: _Findings, plan: BeamPlan | None) ->
 
 
 def _check_measure(
-    measure: ET.Element, state: _PartState, location: dict[str, Any], findings: _Findings
+    measure: ET.Element, state: PartState, location: dict[str, Any], findings: _Findings
 ) -> None:
     cursor = Fraction(0)
     onset = Fraction(0)
@@ -278,7 +280,7 @@ def _check_measure(
 
 def _check_end(
     measure: ET.Element,
-    state: _PartState,
+    state: PartState,
     location: dict[str, Any],
     findings: _Findings,
     ends: dict[tuple[int, str], Fraction],

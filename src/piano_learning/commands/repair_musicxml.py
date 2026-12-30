@@ -62,6 +62,7 @@ def _write_summary(
         input_path=str(path),
         stem=path.stem,
         simplifier=None,
+        model=repair.get("ai", {}).get("model"),
         outcome="failed" if error else "success",
         out_dir=out_dir,
         artifact_roles=roles,
@@ -72,8 +73,11 @@ def _write_summary(
     run_artifacts.write_run_summary(out_dir, summary)
 
 
-def repair_musicxml(path: Path, out_dir: Path) -> Path:
-    """Require a fresh set of artifacts so a stale candidate cannot look approved."""
+def repair_musicxml(path: Path, out_dir: Path, *, ai_pdf: Path | None = None) -> Path:
+    """Write a fresh review candidate, optionally consulting the explicitly supplied PDF.
+
+    Reject reused outputs and raise SourceValidationError if review is still required.
+    """
     roles = ["source_validation", "source_candidate", "candidate_validation", "source_repair"]
     files = {role: run_artifacts.artifact_path(out_dir, path.stem, role) for role in roles}
     _refuse_existing([*files.values(), out_dir / run_artifacts.RUN_SUMMARY_FILENAME])
@@ -84,6 +88,7 @@ def repair_musicxml(path: Path, out_dir: Path) -> Path:
     report = original
     report_role = "source_validation"
     edits = []
+    ai = {"status": "skipped"} if ai_pdf is not None else None
     candidate = files["source_candidate"]
     if plan.root is not None and not original["validationAborted"]:
         edits = [_bounded(edit) for edit in plan.apply()]
@@ -92,13 +97,30 @@ def repair_musicxml(path: Path, out_dir: Path) -> Path:
             ET.register_namespace("", plan.root.tag[1:].split("}")[0])
         with candidate.open("xb") as stream:
             ET.ElementTree(plan.root).write(stream, encoding="utf-8", xml_declaration=True)
+        ai_root = plan.root if ai_pdf is not None else None
         plan.release()
         report = check_source(candidate)
+        if ai_pdf is not None and ai_root is not None and report["status"] != PASSED:
+            from src.piano_learning.utils import ai_repair
+            from src.piano_learning.utils.openai_utils import OPENAI_MODEL
+
+            ai = dict(model=OPENAI_MODEL, status="rejected")
+            try:
+                report, changes = ai_repair.repair_candidate(ai_root, candidate, report, ai_pdf)
+            except ai_repair.RepairError as exc:
+                ai["reason"] = str(exc)
+            except (OSError, ValueError, OverflowError):
+                ai["reason"] = "Check the PDF, MusicXML values and output directory."
+            else:
+                ai["status"] = "applied"
+                edits.extend(changes)
+            if "reason" in ai:
+                logger.warning("AI repair rejected. %s", ai["reason"])
         report_role = "candidate_validation"
         run_artifacts.write_artifact(out_dir, path.stem, report_role, report)
 
     unresolved = [dict(f, question=_QUESTIONS.get(f["rule"], _DEFAULT_QUESTION)) for f in report["findings"]]
-    log = dict(
+    log: dict = dict(
         schemaVersion=1,
         source=str(path),
         candidate=candidate.name if candidate.exists() else None,
@@ -107,8 +129,13 @@ def repair_musicxml(path: Path, out_dir: Path) -> Path:
         truncated=report["truncated"],
         ruleCounts=report["ruleCounts"],
     )
+    if ai is not None:
+        log["ai"] = ai
     log_path = run_artifacts.write_artifact(out_dir, path.stem, "source_repair", log)
     for edit in edits:
+        if edit["rule"] == "ai_staff_repair":
+            logger.info("Review AI repair at measure index %s, staff %s.", edit["measureIndex"], edit["staff"])
+            continue
         logger.info(
             "Removed %s at measure %s, note %s, level %s.",
             edit["rule"], edit["measure"], edit["noteIndex"], edit["level"],
@@ -117,7 +144,9 @@ def repair_musicxml(path: Path, out_dir: Path) -> Path:
     error = None
     if not passed:
         error = f"{diagnostic(report, files[report_role])}. Edit log and questions: {log_path}"
-    repair = dict(edits=len(edits), unresolved=report["findingCount"], sourceStatus=original["status"])
+    repair: dict = dict(edits=len(edits), unresolved=report["findingCount"], sourceStatus=original["status"])
+    if ai is not None:
+        repair["ai"] = ai
     _write_summary(path, out_dir, roles, report, files[report_role], repair, error)
     if error:
         # Findings that need a reviewer are expected; only errors are failures.

@@ -31,7 +31,7 @@ def _get_required_env(name: str) -> str:
 
 def get_openai_api_key() -> str:
     """
-    Resolve the OpenAI API key only when an AI-backed simplification path is used.
+    Resolve the OpenAI API key only when a live AI request is needed.
     """
     return _get_required_env("OPENAI_API_KEY")
 
@@ -55,11 +55,12 @@ def coerce_to_text(value: Any) -> str:
     return str(value)
 
 
-def _build_openai_client(
+def build_openai_client(
     timeout: httpx2.Timeout,
     max_retries: int,
     api_key: str | None = None,
 ) -> openai.OpenAI:
+    """Build a synchronous client with the caller's timeout and retry budget."""
     return openai.OpenAI(
         api_key=api_key or get_openai_api_key(),
         timeout=timeout,
@@ -104,7 +105,7 @@ def run_openai_response_in_background(
     Raises:
         RuntimeError on unexpected status or terminal failure.
     """
-    client = _build_openai_client(timeout=timeout, max_retries=max_retries, api_key=api_key)
+    client = build_openai_client(timeout=timeout, max_retries=max_retries, api_key=api_key)
 
     logger.info("Generating simplified MusicXML with OpenAI Responses API in background mode...")
     start = client.responses.create(
