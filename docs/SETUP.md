@@ -36,6 +36,47 @@ Install pre-commit in the virtual environment using
 [local checks](../AGENTS.md#local-checks). To install the optional Git hook,
 run `.venv/bin/pre-commit install`.
 
+## Docker shortcuts
+
+Run `make` from the repository root for help. The shortcuts need GNU Make
+and Docker Compose v2. Build once with `make build` and rebuild after changing
+application code, requirements or the Dockerfile. The score commands reuse
+the image. Only `user/` is mounted, so use paths under `user/` for inputs,
+plans and outputs. Quote paths containing spaces.
+
+```shell
+make build
+make pdf INPUT="user/input/My Song.pdf"
+make pdf INPUT="user/input/My Song.musicxml"
+make simplify INPUT="user/input/My Song.musicxml"
+```
+
+Each example runs independently. Both `make pdf` commands produce a simplified
+PDF. The MusicXML input skips recognition. `make simplify` produces MusicXML
+without rendering a PDF. Both targets use the local `music21` backend by default.
+
+| Command | Purpose |
+| --- | --- |
+| `make convert INPUT=user/input/Song.pdf` | Recognize a PDF without simplifying it. |
+| `make fix-score INPUT=user/input/Song.mxl OUT=user/output/review` | Write a separate candidate for [review](DEBUGGING.md#review-an-omr-repair). |
+| `make analyze INPUT=user/input/Song.xml` | Analyze the harmony. |
+| `make render INPUT=user/input/Song.xml` | Render the score as a PDF without simplifying it. |
+| `make apply-plan INPUT=user/input/Song.xml PLAN=user/input/plan.json` | Apply a saved plan. |
+| `make compare A=user/output/first B=user/output/second` | Compare two runs. |
+| `make shell` | Open Bash in the image. |
+| `make test` | Rebuild the image and run the unit suite inside it. Checkout-only tests run on the host. |
+| `make smoke` | Build and run the [offline PDF check](TESTING.md#end-to-end-checks) on a synthetic score. |
+
+Score commands write to a timestamped directory under `user/output/`. Set
+`OUT` to choose a directory. Use a fresh one for each repair. Pass extra
+flags as whitespace-separated words in `ARGS`, for example to rasterize a
+PDF or generate prompts without a live API call.
+
+```shell
+make convert INPUT=user/input/Song.pdf ARGS="--rasterize --dpi 300"
+make simplify INPUT=user/input/Song.xml ARGS="--simplifier openai --manual"
+```
+
 ## PDF workflow
 
 The [Docker image](../Dockerfile) supplies the PDF tooling. It uses Audiveris

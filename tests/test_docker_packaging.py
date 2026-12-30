@@ -25,7 +25,7 @@ COMPOSE = ROOT / "docker-compose.yml"
 INTENTIONALLY_EXCLUDED = frozenset({
     ".agents", ".claude", ".coveragerc", ".dockerignore", ".github", ".gitignore",
     ".markdownlint.rb", ".pre-commit-config.yaml", ".vscode", ".yamllint.yaml",
-    "AGENTS.md", "CLAUDE.md", "Dockerfile", "LICENSE", "README.md",
+    "AGENTS.md", "CLAUDE.md", "Dockerfile", "LICENSE", "Makefile", "README.md",
     "docker-compose.yml", "docs", "pyrightconfig.json", "user",
 })
 

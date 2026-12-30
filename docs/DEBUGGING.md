@@ -70,6 +70,18 @@ remaining findings and resume with `generate_simplified_pdf --musicxml_path`
 pointing to the reviewed score in a new output directory. Validation still
 blocks simplification until that score passes.
 
+With Docker, use the MusicXML or MXL path from the suggestion as `INPUT`
+and its fresh directory as `OUT`. For example, if recognition exported
+`Song.mxl`, run the following from the repository root.
+
+```bash
+make fix-score INPUT=user/output/scan/Song.mxl OUT=user/output/review
+```
+
+This stops after repair. After the checks below, resume the PDF workflow
+with `make pdf INPUT=user/output/review/Song_candidate.musicxml` only if
+you approve the candidate.
+
 1. Open `run_summary.json` and follow the links to the original
    `source_validation_report.json`, `source_repair.json` and
    `candidate_validation_report.json`. Its `repair` block counts the edits and
