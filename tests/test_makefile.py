@@ -59,6 +59,40 @@ class MakefileTests(unittest.TestCase):
         result = self.invoke("compare", "A=run one", "B=run two")
         self.assertEqual(result.stdout.splitlines(), RUN + ["compare_runs", "run one", "run two"])
 
+    def test_two_path_commands_honor_out_and_args(self):
+        result = self.invoke("apply-plan", "INPUT=a.xml", "PLAN=p.json", "OUT=user/output/x", "ARGS=--manual")
+        self.assertEqual(result.stdout.splitlines(), RUN + [
+            "--out-dir", "user/output/x", "apply_simplification_plan", "a.xml", "p.json", "--manual",
+        ])
+        result = self.invoke("compare", "A=a", "B=b", "OUT=user/output/x", "ARGS=--json")
+        self.assertEqual(result.stdout.splitlines(), RUN + [
+            "--out-dir", "user/output/x", "compare_runs", "a", "b", "--json",
+        ])
+
+    def test_args_are_not_glob_expanded(self):
+        # The repo root always contains a Makefile, so an expanded "*" would differ from the literal.
+        result = self.invoke("simplify", "INPUT=a.xml", "ARGS=--x *")
+        self.assertEqual(result.stdout.splitlines(), RUN + ["generate_simplified_musicxml", "a.xml", "--x", "*"])
+
+    def test_input_cannot_be_an_option(self):
+        result = self.invoke("fix-score", "INPUT=--help", success=False)
+        self.assertIn("INPUT", result.stderr)
+        self.assertEqual(result.stdout, "")
+
+    def test_docker_targets(self):
+        self.assertEqual(self.invoke("build").stdout.splitlines(), ["compose", "build", "piano-learning"])
+        self.assertEqual(self.invoke("shell").stdout.splitlines(), ["compose", "run", "--rm", "piano-learning", "bash"])
+        self.assertEqual(self.invoke("test").stdout.splitlines(), [
+            "compose", "run", "--rm", "--build", "piano-learning",
+            "python3", "-m", "unittest", "discover", "-s", "tests", "-v",
+        ])
+
+    def test_host_user_is_exported_to_compose(self):
+        script = Path(self.env["PATH"].split(os.pathsep)[0]) / "docker"
+        script.write_text('#!/bin/sh\nprintf "%s:%s\\n" "$UID" "$GID"\n')
+        expected = f"{os.getuid()}:{os.getgid()}"
+        self.assertEqual(self.invoke("shell").stdout.strip(), expected)
+
     def test_missing_arguments_stop_before_docker(self):
         for args, missing in [(("fix-score",), "INPUT"), (("apply-plan", "INPUT=a.xml"), "PLAN"), (("compare", "A=a"), "B")]:
             with self.subTest(args=args):
@@ -68,4 +102,7 @@ class MakefileTests(unittest.TestCase):
 
     def test_docker_failure_fails_make(self):
         self.env["DOCKER_STATUS"] = "1"
-        self.invoke("fix-score", "INPUT=broken.xml", success=False)
+        for args in [("fix-score", "INPUT=broken.xml"), ("apply-plan", "INPUT=a.xml", "PLAN=p.json"),
+                     ("compare", "A=a", "B=b"), ("build",)]:
+            with self.subTest(args=args):
+                self.invoke(*args, success=False)
