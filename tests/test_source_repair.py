@@ -11,29 +11,16 @@ from music21 import converter
 
 from src.piano_learning.utils.source_validation import check_source
 from src.piano_learning.utils.source_validation import MAX_FINDINGS
+from tests.source_fixtures import BAR
 from tests.source_fixtures import BASS
+from tests.source_fixtures import BEGIN
+from tests.source_fixtures import END
+from tests.source_fixtures import LEAD
 from tests.source_fixtures import METER
 from tests.source_fixtures import score
+from tests.source_fixtures import TONE
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-BEGIN = '<beam number="1">begin</beam>'
-LEAD = (
-    "<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><staff>1</staff>"
-    + BEGIN
-    + "</note>"
-)
-TONE = LEAD.replace("<note>", "<note><chord/>").replace(">C<", ">E<")
-END = LEAD.replace("begin", "end")
-BAR = (
-    '<measure number="7">'
-    + METER
-    + LEAD
-    + TONE
-    + END
-    + "<forward><duration>4</duration></forward>"
-    + BASS
-    + "</measure>"
-)
 
 
 class SourceRepairTests(unittest.TestCase):

@@ -87,7 +87,7 @@ you approve the candidate.
    `candidate_validation_report.json`. Its `repair` block counts the edits and
    all unresolved findings, even when the log shows only the first 500 details.
    It also gives the original report's status. An aborted source scan leaves no candidate.
-1. Compare `Song_candidate.musicxml` with the page. Each edit records the part,
+1. Compare `Song_candidate.musicxml` with the page. Each beam edit records the part,
    printed measure label, one-based measure and note positions, staff, voice,
    beam level, before and after values and reason. A null after value means the
    secondary beam element was removed. The original stays byte-for-byte intact.
@@ -110,8 +110,49 @@ Repair removes a repeated `begin` only on a contiguous pitched chord member
 with matching voice, staff, duration and beam level. The chord marker supplies
 the shared onset. An omitted beam number means level 1. Conflicts, extra beam
 attributes, grace-note ambiguity and incomplete evidence produce
-`uncertain_chord_beam`. Check these manually. No rule changes a pitch or
-duration, adds a rest or tries to reconstruct missing music.
+`uncertain_chord_beam`. Check these manually. The default repair preserves
+all pitches, durations and rests.
+
+### PDF-assisted repair
+
+When only overfull bars or missing staves remain, supply the matching
+original PDF in a fresh run. Use either command below. **This sends the
+entire PDF, findings and affected staff events to OpenAI and may incur
+charges.** Use a PDF you can share, set `OPENAI_API_KEY` and choose an
+`OPENAI_MODEL` that supports PDF input and structured responses.
+
+```shell
+make fix-score INPUT=user/input/Song.xml OUT=user/output/assisted ARGS="--ai-pdf user/input/Song.pdf"
+python main.py --out-dir user/output/assisted repair_musicxml user/input/Song.xml --ai-pdf user/input/Song.pdf
+```
+
+The local beam pass runs first. A clean candidate needs no key or request.
+For supported findings the command makes one request with SDK retries
+disabled. A proposal must cover every requested staff exactly once. This
+includes a partial accompaniment in a flagged bar when gaps hid lost notes.
+A complete companion staff stays intact. Local code rebuilds the measure
+cursor and checks the whole staged score before replacing the local candidate.
+
+* Use a PDF up to 10 MiB and at most 12 affected bars in a single unnamespaced
+  two-staff part. Use regular measures with integer divisions and a shared meter.
+  A bar with timed sixteenth notes needs `divisions` of at least 4. Audiveris often
+  exports `divisions` of 2, so such a proposal is rejected. Repair that bar by hand.
+* Each replacement has one sequential voice. Notes, chords, rests, single
+  augmentation dots and sixteenth grace notes are supported. Review ties,
+  tuplets, lyrics, mid-bar markings and fully silent replacements manually.
+* Inspect `repair.ai` in `run_summary.json` and the `ai_staff_repair` entries in
+  `source_repair.json`. They show the outcome, staff, before and after events
+  and the model's evidence. `ai.status` is `applied`, `rejected` or `skipped`.
+  A `reason` explains a rejection or skip. `requested` says whether the PDF was
+  sent. A rejection records the exception class and any HTTP status, never the
+  provider's message. On rejection the local candidate and questions
+  remain available. The command exits nonzero when findings remain.
+* An applied repair sets `requiresHumanReview` and logs a warning that names each
+  changed measure index and staff. Compare every changed staff with the page
+  before simplifying. A passing rhythm check cannot confirm the pitches.
+  Replacement staves can lose engraving details such as beams and slurs. Grace
+  notes are written at cue size. A missed ornament in a bar without findings
+  stays outside this repair.
 
 ## The artifact map
 

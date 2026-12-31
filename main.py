@@ -277,6 +277,10 @@ def build_parser() -> argparse.ArgumentParser:
         "repair_musicxml", help="Write and validate a separate MusicXML candidate for review."
     )
     repair_parser.add_argument("musicxml_path", type=Path, help="Original MusicXML or MXL file")
+    repair_parser.add_argument(
+        "--ai-pdf", type=Path, metavar="PDF",
+        help="Send this entire PDF and flagged measure data to OpenAI for optional repair (may incur charges).",
+    )
 
     # --- Sub-parser for generate_analysis_of_musicxml ---
     analyze_parser = subparsers.add_parser(
@@ -348,7 +352,7 @@ def main():
     log_path = args.out_dir / "piano_learning.log"
     # FileHandler appends before any command can check its output paths.
     if log_path.exists():
-        for field in ("musicxml_path", "pdf_path", "plan_path"):
+        for field in ("musicxml_path", "pdf_path", "plan_path", "ai_pdf"):
             source = getattr(args, field, None)
             if source and Path(source).exists() and log_path.samefile(source):
                 parser.exit(1, f"Refusing to log to {log_path} because it is an input file. Choose a fresh --out-dir.\n")
@@ -376,7 +380,7 @@ def main():
         from src.piano_learning.commands.repair_musicxml import repair_musicxml
 
         try:
-            repair_musicxml(args.musicxml_path, args.out_dir)
+            repair_musicxml(args.musicxml_path, args.out_dir, ai_pdf=args.ai_pdf)
         except OutputDirectoryInUseError:
             # Already reported; there is no traceback worth reading for a reused directory.
             raise SystemExit(1) from None

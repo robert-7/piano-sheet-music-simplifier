@@ -9,3 +9,23 @@ BASS = """<backup><duration>6</duration></backup><note><rest measure="yes"/>
 
 def score(bars):
     return f'<score-partwise><part id="P1">{bars}</part></score-partwise>'
+
+
+BEGIN = '<beam number="1">begin</beam>'
+LEAD = (
+    "<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><staff>1</staff>"
+    + BEGIN
+    + "</note>"
+)
+TONE = LEAD.replace("<note>", "<note><chord/>").replace(">C<", ">E<")
+END = LEAD.replace("begin", "end")
+BAR = (
+    '<measure number="7">'
+    + METER
+    + LEAD
+    + TONE
+    + END
+    + "<forward><duration>4</duration></forward>"
+    + BASS
+    + "</measure>"
+)

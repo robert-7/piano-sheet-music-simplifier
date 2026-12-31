@@ -153,14 +153,16 @@ def _check_alignment(parts: list[ET.Element], findings: _Findings) -> None:
             break
 
 
-def _staff_number(text: str, name: str) -> int:
+def staff_number(text: str, name: str) -> int:
     if not re.fullmatch(r"[0-9]{1,3}", text.strip()) or not 1 <= int(text) <= 128:
         raise ValueError(f"Invalid {name}, expected 1 to 128")
     return int(text)
 
 
 @dataclass
-class _PartState:
+class PartState:
+    """Track the inherited meter, divisions and staff count of one part."""
+
     divisions: Fraction | None = None
     staves: int = 1
     meters: dict[int, Fraction | None] = field(default_factory=dict)
@@ -172,20 +174,20 @@ class _PartState:
             except ValueError as exc:
                 raise ValueError(f"Invalid divisions ({exc})") from exc
         if attributes.find("staves") is not None:
-            self.staves = _staff_number(scalar_text(attributes.find("staves")), "staves")
+            self.staves = staff_number(scalar_text(attributes.find("staves")), "staves")
         for time in attributes.findall("time"):
             try:
                 meter = _meter(time)
             except ValueError as exc:
                 raise ValueError("Invalid time signature beats or beat-type") from exc
             if "number" in time.attrib:
-                self.meters[_staff_number(time.attrib["number"], "time number")] = meter
+                self.meters[staff_number(time.attrib["number"], "time number")] = meter
             else:
                 self.meters = {0: meter}
 
 
 def _check_part(part: ET.Element, findings: _Findings, plan: BeamPlan | None) -> None:
-    state = _PartState()
+    state = PartState()
     for index, measure in enumerate(part.findall("measure"), 1):
         location = dict(part=part.get("id"), measure=measure.get("number"), measureIndex=index)
         for finding in inspect_chord_beams(measure, location, plan):
@@ -200,7 +202,7 @@ def _check_part(part: ET.Element, findings: _Findings, plan: BeamPlan | None) ->
 
 
 def _check_measure(
-    measure: ET.Element, state: _PartState, location: dict[str, Any], findings: _Findings
+    measure: ET.Element, state: PartState, location: dict[str, Any], findings: _Findings
 ) -> None:
     cursor = Fraction(0)
     onset = Fraction(0)
@@ -215,7 +217,7 @@ def _check_measure(
             continue
         if event.tag not in ("note", "backup", "forward"):
             continue
-        staff = _staff_number(scalar_text(event.find("staff"), "1"), "staff")
+        staff = staff_number(scalar_text(event.find("staff"), "1"), "staff")
         chord = event.find("chord") is not None
         voice = scalar_text(event.find("voice")) or (anchor[0] if chord and anchor else "1")
         if event.tag == "note":
@@ -278,7 +280,7 @@ def _check_measure(
 
 def _check_end(
     measure: ET.Element,
-    state: _PartState,
+    state: PartState,
     location: dict[str, Any],
     findings: _Findings,
     ends: dict[tuple[int, str], Fraction],

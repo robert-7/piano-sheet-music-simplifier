@@ -77,6 +77,10 @@ make convert INPUT=user/input/Song.pdf ARGS="--rasterize --dpi 300"
 make simplify INPUT=user/input/Song.xml ARGS="--simplifier openai --manual"
 ```
 
+For [PDF-assisted repair](DEBUGGING.md#pdf-assisted-repair), use a PDF path
+without spaces in `ARGS` or pass a quoted path directly to the Python CLI.
+The opt-in request sends the entire PDF and affected measure data to OpenAI.
+
 ## PDF workflow
 
 The [Docker image](../Dockerfile) supplies the PDF tooling. It uses Audiveris
@@ -143,7 +147,7 @@ Configuration and data reach the container at run time:
   or the project `.env` when the container starts. Nothing else in `.env`
   reaches the container, and a variable set in neither place stays unset, so the
   app's own default applies. Add a name to that list when the app starts reading
-  a new variable. Only `--simplifier openai` needs `OPENAI_API_KEY`.
+  a new variable. Live simplification and PDF-assisted repair use `OPENAI_API_KEY`.
 * Application code is baked into the image. After editing source, rebuild with
   `docker compose build` (see the host `.venv` instructions above for fast
   edit-and-test cycles).
