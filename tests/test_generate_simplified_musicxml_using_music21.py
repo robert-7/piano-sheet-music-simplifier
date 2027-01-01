@@ -180,6 +180,28 @@ class ReduceLeftHandInScoreTests(unittest.TestCase):
         )
         self.assertEqual([[p.nameWithOctave for p in c.pitches] for c in measure.notes], original)
 
+    def test_measure_window_keeps_one_compact_chord_per_bar(self):
+        part = stream.Part(id="LH")
+        measure = stream.Measure(number=1)
+        measure.timeSignature = meter.TimeSignature("4/4")
+        for name in ("C2", "G2", "C3", "E3"):
+            measure.append(note.Note(name, quarterLength=1))
+        part.append(measure)
+
+        reduced = music21_cmd.reduce_left_hand_part_to_chords(part, window="measure")
+
+        chords = list(reduced.measure(1).notes)
+        self.assertEqual(len(chords), 1)
+        self.assertEqual([p.nameWithOctave for p in chords[0].pitches], ["C2", "E2", "G2"])
+
+    def test_compact_voicing_boundaries(self):
+        single = music21_cmd._compact_voicing([note.Note("E3")])
+        self.assertEqual([p.nameWithOctave for p in single], ["E3"])
+
+        # A minor ninth above the bass (13 semitones) drops one octave; 11 stays put.
+        voicing = music21_cmd._compact_voicing([note.Note("C3"), note.Note("D-4"), note.Note("B3")])
+        self.assertEqual([p.nameWithOctave for p in voicing], ["C3", "D-3", "B3"])
+
     def test_rh_is_untouched_and_bass_is_reduced_in_both_staff_orders(self):
         for bass_first in (False, True):
             with self.subTest(bass_first=bass_first):

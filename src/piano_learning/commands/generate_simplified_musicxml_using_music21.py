@@ -31,7 +31,7 @@ def ql(e: Any) -> float:
 
 
 def _compact_voicing(bucket: list[note.Note]) -> list[pitch.Pitch]:
-    """Keep the bass and one spelling per pitch class within an octave of it."""
+    """Keep the bass and the lowest instance of each pitch class, within an octave of it."""
     by_pc: dict[int, pitch.Pitch] = {}
     for n in bucket:
         p = n.pitch
@@ -46,6 +46,9 @@ def _compact_voicing(bucket: list[note.Note]) -> list[pitch.Pitch]:
             # Change only the octave so flats and sharps keep their spelling.
             p = deepcopy(p)
             p.octave = p.implicitOctave - int(span // 12)
+            if p.accidental is not None:
+                # Let music21 decide again whether the accidental must be shown.
+                p.accidental.displayStatus = None
         pitches.append(p)
     return sorted(pitches, key=lambda p: p.ps)
 
