@@ -487,9 +487,10 @@ def describe_chord_quality(c: chord.Chord) -> tuple[str | None, int | None]:
 
 def extract_harmonies(s: stream.Score) -> list[HarmonyEvent]:
     """
-    Beat-aligned harmonies with Roman numerals in local keys.
-    Output is descriptive: events are anchored to (measure, beat) on the notated grid
-    and include confidence. Downstream tools may use these to infer chord-tone status
+    Per-beat harmonies with Roman numerals in local keys.
+    Output is descriptive: one event per notated beat window (see ``score_utils.beat_windows``),
+    with the onset and length clipped to what actually sounds inside that window, so an offset
+    need not fall on a beat and ``qLen`` need not equal the beat length. Downstream tools may use these to infer chord-tone status
     and harmonic rhythm.
     """
     chordified_score = s.chordify()
@@ -516,8 +517,8 @@ def extract_harmonies(s: stream.Score) -> list[HarmonyEvent]:
             if not cands:
                 continue
             c = max(cands, key=lambda x: len(x.pitches))
-            onset = max(start, float(cands[0].offset))
-            release = min(end, float(cands[-1].offset + cands[-1].quarterLength))
+            onset = max(start, float(min(x.offset for x in cands)))
+            release = min(end, float(max(x.offset + x.quarterLength for x in cands)))
             off = float(m.offset) + onset
             root = c.root().name if c.root() else None
             quality, inv = describe_chord_quality(c)

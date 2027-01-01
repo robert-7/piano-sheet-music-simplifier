@@ -51,10 +51,13 @@ def beat_windows(measure: stream.Measure) -> list[tuple[float, float]]:
     """Return local beat intervals in quarter lengths, clipped to the written bar.
 
     A pickup starts partway through the meter. Shift the notated beat boundaries
-    by its missing prefix so a partial first beat ends at the right offset.
+    by its missing prefix so a partial first beat ends at the right offset. A bar that is short on
+    the right (``paddingRight`` or a truncated OMR bar) gets a last window clipped to its
+    ``highestTime``. A bar with no signature in or before it is treated as 4/4.
     """
     signature = measure.timeSignature or measure.getContextByClass(meter.TimeSignature)
     if signature is None:
+        logger.debug("Measure %s has no time signature in scope; assuming 4/4", measure.number)
         signature = meter.TimeSignature("4/4")
     length = float(measure.highestTime)
     padding = float(measure.paddingLeft)

@@ -137,7 +137,9 @@ def reduce_left_hand_in_score_to_chords(
 
     The LH staff is chosen by ``score_utils.locate_hands`` (clef, then register), not by
     position, and a score that is not exactly two staves raises ``ValueError`` before anything is
-    modified. Only LH measures are modified; the RH is preserved.
+    modified. Only LH measures are modified; the RH is preserved. The LH part's OMR voices are
+    flattened in place first (``score_utils.dissolve_voices``), so the input score is mutated even
+    before the reduction is written back.
     """
     _, lh_index = score_utils.locate_hands(s)
     lh_part = s.parts[lh_index]
@@ -148,6 +150,11 @@ def reduce_left_hand_in_score_to_chords(
     orig_measures = list(lh_part.getElementsByClass(stream.Measure))
     reduced_measures = list(reduced_lh.getElementsByClass(stream.Measure))
     # Printed measure numbers can repeat. Pair bars in score order.
+    if len(orig_measures) != len(reduced_measures):
+        raise ValueError(
+            f"Left-hand part {lh_part.id!r} has {len(orig_measures)} measures but the reduction "
+            f"produced {len(reduced_measures)}"
+        )
     for m, rm in zip(orig_measures, reduced_measures, strict=True):
         for event in list(m.notesAndRests):
             m.remove(event)
@@ -229,9 +236,9 @@ def _export_simplified_score(
 ) -> Path:
     s = score_utils.load_score(musicxml_path)
 
-    # Only the LH is rewritten. Its OMR voices are flattened first (see score_utils.dissolve_voices):
-    # the reducer wants one voice and the rest-filling below would otherwise hit the same
-    # music21 voice-id crash. The RH keeps its voices, and is written back as read
+    # Only the LH is rewritten. The reducer flattens its OMR voices first (see
+    # score_utils.dissolve_voices): it wants one voice and the rest-filling below would
+    # otherwise hit the same music21 voice-id crash. The RH keeps its voices, and is written back as read
     # (score_utils.write_musicxml) so a polyphonic or malformed RH is never re-notated.
     # locate_hands also rejects unsupported part counts before anything is modified.
     hands = score_utils.detect_hands(s)
