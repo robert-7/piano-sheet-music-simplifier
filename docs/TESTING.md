@@ -27,6 +27,11 @@ scripts/check_docker_context.sh
 .venv/bin/pre-commit run --all-files
 ```
 
+## Unit coverage
+
+See [unit coverage](COVERAGE.md) for reproducible statement and branch counts,
+the baseline, missed paths and test priorities. Keep offline smoke results separate.
+
 ## Verify the PR head
 
 After a push or during review, record the full PR head SHA and changed paths.
