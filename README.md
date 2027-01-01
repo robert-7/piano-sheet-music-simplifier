@@ -45,6 +45,9 @@ make fix-score INPUT=user/input/Song.xml ARGS="--ai-pdf user/input/Song.pdf"
 
 ## Contributing
 
+Before uploading any music, follow the [score sourcing guide](docs/SCORE_SOURCING.md).
+Start with metadata only, even for small excerpts and bug reports.
+
 Follow the [contributor guide](AGENTS.md) for development setup, local checks,
 and the musical constraints to preserve. Use the [PR template](.github/pull_request_template.md)
 to document the change and how you verified it.

@@ -6,7 +6,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        Use a specific title and link related issues. Share only excerpts you can publish.
+        Use a specific title and link related issues. Start with metadata only.
+        Before uploading music, follow the
+        [score review](https://github.com/robert-7/piano-sheet-music-simplifier/blob/main/docs/SCORE_SOURCING.md).
         Remove API keys and personal information from run artifacts.
   - type: textarea
     id: investigation-1

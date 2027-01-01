@@ -7,8 +7,11 @@
 
 <!-- List the commands or checks you ran and their results. Note any relevant
      checks you skipped and why. For score changes, give a reproducible case
-     using a shareable fixture, the backend, and the expected and observed
+     using an approved fixture ID, the backend, and the expected and observed
      musical results or diagnostics. -->
+
+<!-- For new or changed music, link the prior approval and notices per
+     docs/SCORE_SOURCING.md. Keep private evidence out of GitHub. -->
 
 ## Reviewer notes
 
