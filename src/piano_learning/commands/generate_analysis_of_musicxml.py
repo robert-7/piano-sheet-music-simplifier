@@ -487,9 +487,10 @@ def describe_chord_quality(c: chord.Chord) -> tuple[str | None, int | None]:
 
 def extract_harmonies(s: stream.Score) -> list[HarmonyEvent]:
     """
-    Beat-aligned harmonies with Roman numerals in local keys.
-    Output is descriptive: events are anchored to (measure, beat) on the notated grid
-    and include confidence. Downstream tools may use these to infer chord-tone status
+    Per-beat harmonies with Roman numerals in local keys.
+    Output is descriptive: one event per notated beat window (see ``score_utils.beat_windows``),
+    with the onset and length clipped to what actually sounds inside that window, so an offset
+    need not fall on a beat and ``qLen`` need not equal the beat length. Downstream tools may use these to infer chord-tone status
     and harmonic rhythm.
     """
     chordified_score = s.chordify()
@@ -508,22 +509,17 @@ def extract_harmonies(s: stream.Score) -> list[HarmonyEvent]:
                 break
         return current
 
-    # One harmony per beat (coarse), taken as the richest chord onset in that beat
-    analysis_stream = ch
-    measures = list(analysis_stream.getElementsByClass(stream.Measure))
-    for m in measures:
-        ts = m.timeSignature or meter.TimeSignature("4/4")
-        beat_unit = ts.barDuration.quarterLength / max(1, ts.beatCount)
-        beat_buckets: dict[int, list[chord.Chord]] = {}
-        for e in m.notesAndRests:
-            if isinstance(e, chord.Chord):
-                b = int((e.offset / beat_unit) + 1e-6)
-                beat_buckets.setdefault(b, []).append(e)
-
-        for b_idx in sorted(beat_buckets):
-            cands = beat_buckets[b_idx]
+    # Include held chords on later beats without inventing attacks in the reducer.
+    for m in ch.getElementsByClass(stream.Measure):
+        chords = list(m.getElementsByClass(chord.Chord))
+        for start, end in score_utils.beat_windows(m):
+            cands = [c for c in chords if c.offset < end and c.offset + c.quarterLength > start]
+            if not cands:
+                continue
             c = max(cands, key=lambda x: len(x.pitches))
-            off = elem_offset(c)
+            onset = max(start, float(min(x.offset for x in cands)))
+            release = min(end, float(max(x.offset + x.quarterLength for x in cands)))
+            off = float(m.offset) + onset
             root = c.root().name if c.root() else None
             quality, inv = describe_chord_quality(c)
 
@@ -536,15 +532,20 @@ def extract_harmonies(s: stream.Score) -> list[HarmonyEvent]:
             except Exception:
                 rn_text = None
 
-            events.append(HarmonyEvent(offset=off, qLen=float(beat_unit), root=root, quality=quality, inversion=inv, rn=rn_text))
+            events.append(HarmonyEvent(offset=off, qLen=release - onset, root=root, quality=quality, inversion=inv, rn=rn_text))
 
     # Merge consecutive identical harmonies → harmonic rhythm
     merged: list[HarmonyEvent] = []
     for ev in events:
-        if merged and (ev.root, ev.quality, ev.inversion, ev.rn) == (merged[-1].root, merged[-1].quality, merged[-1].inversion, merged[-1].rn):
-            merged[-1].qLen += ev.qLen
-        else:
-            merged.append(ev)
+        if merged:
+            prev = merged[-1]
+            adjacent = abs(prev.offset + prev.qLen - ev.offset) < 1e-6
+            if adjacent and (ev.root, ev.quality, ev.inversion, ev.rn) == (
+                prev.root, prev.quality, prev.inversion, prev.rn
+            ):
+                prev.qLen += ev.qLen
+                continue
+        merged.append(ev)
     return merged
 
 
