@@ -4,6 +4,13 @@ The suite uses `unittest`. See [local checks](../AGENTS.md#local-checks) for set
 page covers what's in [`tests/`](../tests/) and why, so regressions in LH simplification stay
 caught instead of relying on manual inspection.
 
+## Before adding music
+
+Start with metadata only. Follow the [score sourcing guide](SCORE_SOURCING.md),
+[review checklist](SCORE_SOURCING.md#review-checklist) and
+[notice template](SCORE_SOURCING.md#notice-template) before any upload.
+Use only inputs approved for the intended use, including public CI or a live API call.
+
 ## Running the tests
 
 ```bash
@@ -296,7 +303,7 @@ a `music21.stream.Score`:
 ### Real OMR fixtures ([`tests/data/`](../tests/data))
 
 `tests/data` holds small trimmed slices of real Audiveris files
-(each opens with a comment naming its source bars and the pathology). They are listed in
+(each header describes the transformation and pathology). They are listed in
 `fixtures.REAL_OMR_FIXTURES`, and the local export regression runs on all four.
 The directory also holds `pdf_smoke.ly`, a synthetic exercise for the
 [PDF smoke test](#end-to-end-checks) rather than a real Audiveris file.
@@ -312,8 +319,9 @@ lack a time signature, so bar-length checks cannot determine their meter.
 | `omr_overfull_bar` | A bar holds more beats than its time signature: export moves later notes |
 | `omr_overshooting_last_bar` | The last bar overshoots: export invents a bar the source lacks |
 
-To add one, trim a failing score to the fewest bars that still reproduce it and confirm it fails
-without the fix. A new regression that only passes on synthetic scores is not covered.
+Prefer an independently written synthetic reproduction. If real OMR is essential,
+obtain approval for the source and the exact trimmed fixture before pushing.
+Confirm the regression fails without the fix and passes with it.
 
 Add a new builder here (not inline in a test) when a fixture is likely to be reused, per the
 project's [reusable-fixtures convention](https://github.com/robert-7/piano-sheet-music-simplifier/issues/71).

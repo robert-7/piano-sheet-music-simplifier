@@ -54,6 +54,10 @@ artifact documentation when changing flags, outputs, or run diagnostics.
 
 ## Score changes
 
+Before pushing or attaching a score, follow the [score sourcing guide](docs/SCORE_SOURCING.md),
+including its [review checklist](docs/SCORE_SOURCING.md#review-checklist)
+and [notice template](docs/SCORE_SOURCING.md#notice-template). Start with metadata only.
+
 * Preserve right-hand pitches and timing, meter, repeats and measure boundaries
   when simplifying the left hand. Honor measures marked `preserve`.
 * The AI may emit only a JSON plan. Local code validates it and writes the
