@@ -4,12 +4,9 @@ from __future__ import annotations
 import logging
 from copy import deepcopy
 from pathlib import Path
-from typing import Any
 from typing import Literal
 
 from music21 import chord
-from music21 import duration
-from music21 import meter
 from music21 import note
 from music21 import pitch
 from music21 import stream
@@ -22,12 +19,6 @@ from src.piano_learning.utils import simplification_report
 from src.piano_learning.utils.source_validation import validate_source
 
 logger = logging.getLogger(__name__)
-
-def ql(e: Any) -> float:
-    try:
-        return float(e.quarterLength)
-    except Exception:
-        return 0.0
 
 
 def _compact_voicing(bucket: list[note.Note]) -> list[pitch.Pitch]:
@@ -53,79 +44,89 @@ def _compact_voicing(bucket: list[note.Note]) -> list[pitch.Pitch]:
     return sorted(pitches, key=lambda p: p.ps)
 
 
+def _members(event: note.Note | chord.Chord) -> list[note.Note]:
+    return list(event.notes) if isinstance(event, chord.Chord) else [event]
+
+
+def _write_run(target: stream.Measure, run: list[note.Note | chord.Chord]) -> None:
+    """Collapse contiguous attacks only. Preserve a playable singleton verbatim."""
+    if not run:
+        return
+    first = run[0]
+    members = [member for event in run for member in _members(event)]
+    if len(run) == 1:
+        heights = [n.pitch.ps for n in members]
+        if max(heights) - min(heights) <= 12:
+            target.insert(first.offset, deepcopy(first))
+            return
+
+    pitches = _compact_voicing(members)
+    result = note.Note(pitches[0]) if len(pitches) == 1 else chord.Chord(pitches)
+    if len(run) == 1:
+        # Compaction can reorder a sustained chord. Follow each tied tone
+        # by pitch class rather than assigning a tie to the whole chord.
+        ties = {n.pitch.pitchClass: n.tie for n in members if n.tie}
+        for member in _members(result):
+            member.tie = deepcopy(ties.get(member.pitch.pitchClass))
+    result.quarterLength = run[-1].offset + run[-1].quarterLength - first.offset
+    target.insert(first.offset, result)
+
+
+def _reduce_measure(source: stream.Measure, window: Literal["beat", "measure"]) -> stream.Measure:
+    target = stream.Measure(number=source.number)
+    target.paddingLeft = source.paddingLeft
+    target.paddingRight = source.paddingRight
+    if source.timeSignature:
+        target.timeSignature = deepcopy(source.timeSignature)
+
+    windows = score_utils.beat_windows(source) if window == "beat" else [(0.0, float(source.highestTime))]
+    flat = source.flatten()
+    # Overlapping OMR voices need explicit releases and ties before we can
+    # treat them as a single sequence of attacks.
+    if not flat.isSequence():
+        flat = source.chordify()
+    events = list(flat.notesAndRests)
+    for start, end in windows:
+        run: list[note.Note | chord.Chord] = []
+        for event in events:
+            if not start <= event.offset < end:
+                continue
+            if not isinstance(event, (note.Note, chord.Chord)) or event.quarterLength == 0:
+                _write_run(target, run)
+                run = []
+                target.insert(event.offset, deepcopy(event))
+                continue
+
+            # Keep tied or sustained attacks separate on both sides. A wide
+            # held chord still needs the same reach limit as a short one.
+            sustained = event.offset + event.quarterLength > end or any(n.tie for n in _members(event))
+            if sustained or (run and run[-1].offset + run[-1].quarterLength != event.offset):
+                _write_run(target, run)
+                run = []
+            if sustained:
+                _write_run(target, [event])
+            else:
+                run.append(event)
+        _write_run(target, run)
+    return target
+
+
 def reduce_left_hand_part_to_chords(
     lh_part: stream.Part,
     window: Literal["beat", "measure"] = "beat",
 ) -> stream.Part:
-    """
-    Reduce an arpeggiated/stirred LH part to block chords by aggregating notes per time
-    window (beat or measure) into a chord at the window start, with duration equal to the
-    window length. Each chord keeps the lowest pitch and spans at most an octave.
+    """Reduce adjacent left-hand attacks within each beat or measure in a new part.
 
-    Returns a new Part; the original is not modified.
+    Keep the original onset and release of each run. Rests, ties and sustained
+    notes separate runs so the reduction cannot fill silence or retrigger a bass.
     """
     out = stream.Part()
     out.id = lh_part.id
     out.partName = lh_part.partName or "LH (reduced)"
-
-    measures = list(lh_part.getElementsByClass(stream.Measure))
-
-    for m in measures:
-        m_out = stream.Measure(number=m.number)
-        # Copy local time signature if there is one
-        if m.timeSignature:
-            m_out.timeSignature = m.timeSignature
-
-        ts = m.timeSignature or meter.TimeSignature("4/4")
-        bar_q = float(ts.barDuration.quarterLength)
-        beat_len = bar_q / max(1, ts.beatCount)
-
-        # Build windows in local (measure) time
-        if window == "measure":
-            windows = [(0.0, bar_q)]
-        else:
-            # Beat windows
-            n_beats = int(round(bar_q / beat_len))
-            windows = [(i * beat_len, min((i + 1) * beat_len, bar_q)) for i in range(n_beats)]
-
-        # Collect notes per window and emit a block chord at window start
-        # Expand chords to their member notes
-        measure_notes: list[note.Note] = []
-        for el in m.flatten().getElementsByClass([note.Note, chord.Chord]):
-            if isinstance(el, note.Note):
-                if ql(el) > 0:
-                    measure_notes.append(el)
-            else:
-                for nn in el.notes:
-                    if ql(nn) > 0:
-                        # Place a lightweight clone at the chord's offset
-                        try:
-                            nn2 = nn.clone()
-                        except Exception:
-                            nn2 = note.Note(nn.pitch)
-                            nn2.duration.quarterLength = ql(nn)
-                        nn2.offset = float(el.offset)
-                        measure_notes.append(nn2)
-
-        for ws, we in windows:
-            # Notes that start in [ws, we)
-            bucket = [n for n in measure_notes if ws <= float(n.offset) < we]
-            if not bucket:
-                continue
-
-            pitches = _compact_voicing(bucket)
-            dur = max(we - ws, 0.0)
-            if len(pitches) == 1:
-                el_out = note.Note(pitches[0])
-            else:
-                el_out = chord.Chord(pitches)
-            el_out.duration = duration.Duration(dur if dur > 0 else beat_len)
-            # Insert at window start in the measure's local time
-            m_out.insert(ws, el_out)
-
-        out.append(m_out)
-
+    for measure in lh_part.getElementsByClass(stream.Measure):
+        out.insert(measure.offset, _reduce_measure(measure, window))
     return out
+
 
 def reduce_left_hand_in_score_to_chords(
     s: stream.Score,
@@ -140,32 +141,18 @@ def reduce_left_hand_in_score_to_chords(
     """
     _, lh_index = score_utils.locate_hands(s)
     lh_part = s.parts[lh_index]
+    score_utils.dissolve_voices(lh_part)
     reduced_lh = reduce_left_hand_part_to_chords(lh_part, window=window)
 
     # Replace contents of each LH measure with reduced chords while preserving measure containers
     orig_measures = list(lh_part.getElementsByClass(stream.Measure))
     reduced_measures = list(reduced_lh.getElementsByClass(stream.Measure))
-    reduced_by_number = {m.number: m for m in reduced_measures}
-
-    for m in orig_measures:
-        rm = reduced_by_number.get(m.number)
-        if rm is None:
-            continue
-
-        # Clear only musical events; keep measure-level attributes (TS, KS, clefs, barlines)
-        for el in list(m.notesAndRests):
-            try:
-                m.remove(el)
-            except Exception:
-                pass
-
-        # Insert reduced notes/chords at original local offsets
-        for el in rm.getElementsByClass([note.Note, chord.Chord, note.Rest]):
-            try:
-                el2 = el.clone()
-            except Exception:
-                el2 = el
-            m.insert(float(el.offset), el2)
+    # Printed measure numbers can repeat. Pair bars in score order.
+    for m, rm in zip(orig_measures, reduced_measures, strict=True):
+        for event in list(m.notesAndRests):
+            m.remove(event)
+        for event in rm.notesAndRests:
+            m.insert(event.offset, event)
 
     return s
 
@@ -250,7 +237,6 @@ def _export_simplified_score(
     hands = score_utils.detect_hands(s)
     score_utils.log_hands(hands)
     lh_index = hands.lh_index
-    score_utils.dissolve_voices(s.parts[lh_index])
 
     # Reduce LH to block chords
     s_reduced = reduce_left_hand_in_score_to_chords(s, window=window)
@@ -263,7 +249,9 @@ def _export_simplified_score(
     metadata_utils.normalize_output_metadata(s_reduced, source_name=musicxml_path)
     # Without music21's re-notation pass nothing fills the LH's gaps, so rest them explicitly
     # (as that pass would) -- on the LH only.
-    s_reduced.parts[lh_index].makeRests(fillGaps=True, inPlace=True)
+    for measure in s_reduced.parts[lh_index].getElementsByClass(stream.Measure):
+        measure.makeRests(fillGaps=True, inPlace=True)
+        score_utils.split_complex_durations(measure)
     # Stage the export and verify it against the *original* source (not the in-memory copy, which
     # the reducer has already rewritten) before replacing any previous good file.
     run.stage = "export"

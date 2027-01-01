@@ -94,7 +94,8 @@ If you require List commands and help:
 
 The repo currently supports two simplification backends:
 
-* `music21` (default) runs locally without an API key. It groups left-hand notes by beat, keeps the bass and lowers higher notes by whole octaves as needed to fit each chord within an octave.
+* `music21` (default) runs locally without an API key. It groups consecutive left-hand attacks within a beat, keeping rests, offbeat starts and held notes in place.
+  It keeps the bass and lowers higher notes by whole octaves as needed to fit each chord within an octave.
 * `openai`: AI-backed LH planning that requires `OPENAI_API_KEY`; local code validates the plan and writes MusicXML
 
 Key rules:

@@ -1,10 +1,12 @@
 import logging
+from itertools import pairwise
 from pathlib import Path
 from typing import NamedTuple
 
 from music21 import chord
 from music21 import clef
 from music21 import converter
+from music21 import meter
 from music21 import note
 from music21 import stream
 
@@ -45,12 +47,28 @@ def write_musicxml(score: stream.Score, path: str | Path) -> None:
     score.write("musicxml", fp=str(path), makeNotation=False)
 
 
+def beat_windows(measure: stream.Measure) -> list[tuple[float, float]]:
+    """Return local beat intervals in quarter lengths, clipped to the written bar.
+
+    A pickup starts partway through the meter. Shift the notated beat boundaries
+    by its missing prefix so a partial first beat ends at the right offset.
+    """
+    signature = measure.timeSignature or measure.getContextByClass(meter.TimeSignature)
+    if signature is None:
+        signature = meter.TimeSignature("4/4")
+    length = float(measure.highestTime)
+    padding = float(measure.paddingLeft)
+    beats = [float(offset) - padding for offset in signature.getBeatOffsets() or []]
+    boundaries = [0.0, *(b for b in beats if 0 < b < length), length]
+    return list(pairwise(boundaries)) if length else []
+
+
 def split_complex_durations(stream_to_fix: stream.Stream) -> None:
     """Split every note, chord or rest that is not one notatable value into tied pieces, in place.
 
     ``write_musicxml`` skips music21's re-notation pass, and without it a 2.5-beat event is not
     exportable (``MusicXMLExportException: Cannot convert complex durations``). Callers that
-    create new events -- the plan rewriter -- run this on what they wrote. Splitting keeps every
+    create new events run this on what they wrote. Splitting keeps every
     onset and the total sounding length, and ties the pieces so ``sounding_events`` merges them
     back.
     """
