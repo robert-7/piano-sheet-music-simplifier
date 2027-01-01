@@ -13,6 +13,7 @@ from music21 import stream
 from PIL import Image
 from pypdf import PdfReader
 
+from scripts import check_scores
 from src.piano_learning.utils import run_artifacts
 from src.piano_learning.utils import score_utils
 from src.piano_learning.utils.score_utils import SoundingEvent
@@ -146,6 +147,7 @@ def run(out: Path) -> None:
         pdf, "--rasterize", "--dpi", "300",
     ], check=True, timeout=RASTER_TIMEOUT_SECONDS)
     verify_rasterized(rasterized)
+    check_scores.run(out, render=True)
     print("PDF smoke passed")
 
 

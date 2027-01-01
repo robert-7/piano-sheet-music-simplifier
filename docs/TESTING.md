@@ -60,7 +60,7 @@ on `main` covers a different event.
 | --- | --- | --- |
 | [pre-commit](../.github/workflows/pre-commit.yml) | Every PR, including docs only | Five changed-file jobs (Python 3.11 through 3.15) and a separate full suite under coverage on 3.13. Individual hooks can skip unrelated files. |
 | [dependencies](../.github/workflows/dependencies.yml) | Changes to `requirements.txt` or this workflow | Five clean installs with tests and the Pyright job |
-| [PDF smoke](../.github/workflows/pdf-smoke.yml) | Paths listed in the workflow, including `src/**`, Docker inputs and smoke scripts | One offline job covering direct and rasterized inputs |
+| [PDF smoke](../.github/workflows/pdf-smoke.yml) | Paths listed in the workflow, including `src/**`, Docker inputs and smoke scripts | One offline job covering direct and rasterized inputs and six clean scores |
 
 Mark a workflow **not applicable** only when its trigger excludes the diff.
 For example, a docs-only PR needs pre-commit and coverage but neither filtered
@@ -205,7 +205,9 @@ exercise. The CLI default remains 400 DPI. Check `rasterized/images/page-001.png
 for a single channel containing only black and white after OpenCV preprocessing.
 The smoke test requires one page export, a passing `source_validation_report.json`
 for that export and the same four bars, 16 melody notes and 32 bass eighths as
-the direct input. Only the direct run simplifies and renders the score.
+the direct input. Only the direct run simplifies and renders the exercise.
+The same container then runs the [offline score checks](#offline-score-checks)
+with rendering enabled.
 
 Each run prints a fresh `user/output/pdf-smoke.*` directory, which is yours to
 delete (`rm -rf user/output/pdf-smoke.*`). The container runs as your user, as
@@ -217,6 +219,31 @@ For a PDF job, `run_summary.json` is written after rendering, so `outcome`
 `run_e2e.sh` remains a local check for `user/input/Kakariko_Village.pdf`.
 Even with `--test-simplify`, it renders the original export. Use
 `scripts/smoke_pdf.sh` to verify the simplified PDF.
+
+### Offline score checks
+
+To isolate arrangement changes from recognition, run the six synthetic scores
+from the repository root. This needs only the Python environment.
+
+```bash
+out=$(mktemp -d)
+echo "$out"
+.venv/bin/python -m scripts.check_scores "$out"
+```
+
+Each case under `scores/` goes through `generate_simplified_musicxml` with
+music21. The check reparses both files, comparing the melody (including
+timing and ties), bar lengths, meter, repeats and expected bass events.
+Add `--render` with MuseScore installed to check the wide chord's PDF and
+the MusicXML sent to the renderer.
+
+Read `score_summary.md` or `score_metrics.json` in the output directory.
+An attack is a distinct left-hand onset. A chord counts as one attack and
+one note per pitch. Tied continuations count once with their initial note.
+Span includes pitches still sounding at each attack. Jump compares the lowest
+sounding pitches at consecutive attacks. Both maxima show the first bar and
+beat where they occur, using the destination for jumps. The pickup starts
+at bar 0, beat 4. In 6/8 each dotted quarter is one beat.
 
 ### Review a PDF smoke run on GitHub
 
@@ -236,8 +263,14 @@ can differ from the branch tip shown on the PR.
 1. In `direct/run_summary.json`, check for a successful local music21 run and
    rendering. Confirm `measuresChanged` is 4 in
    `direct/exercise_simplification_report.json`.
+1. Check the Actions summary or `score_summary.md` for six passes and the time
+   spent on the additional checks. In `score_metrics.json`, the arpeggio should
+   go from 32 attacks to eight three-note chords spanning seven semitones.
+1. In `scores/wide/`, compare `wide.musicxml` with `wide_simplified.musicxml`
+   and `wide_simplified.MuseScore.pdf`. The first chord should shrink from 19
+   to nine semitones. Check the unchanged inversion, melody tie and repeats.
 
-Both smoke checks must pass. The review ZIP omits rasterized intermediates
+All checks must pass. The review ZIP omits rasterized intermediates
 and logs. On failure or cancellation, look for the separate `pdf-smoke`
 artifact with the available diagnostics, also retained for seven days.
 Build errors appear in the job log.
@@ -251,6 +284,9 @@ a `music21.stream.Score`:
 | --- | --- | --- |
 | `two_measure_broken_arpeggio_score` | 2 measures, busy 16th-note LH arpeggio | Beat-window reduction collapsing a dense texture |
 | `alberti_bass_score` | 2 measures, classic low-high-mid-high LH | Reduction leaving an already-beat-aligned texture intact |
+| `wide_chord_score` | Repeated 3/4 bar with tied melody | Compact a wide chord and leave a playable inversion intact |
+| `held_bass_score` | Half note, rest and quarter note followed by walking bass | Preserve the sustain and intentional silence |
+| `inherited_compound_score` | Two 6/8 bars with one meter marking | Reduce to two dotted quarters in each bar |
 | `walking_bass_score` | 2 measures, single-note-per-beat LH line | Reduction being a no-op on an already-simple texture |
 | `pickup_measure_score` | 1-beat pickup (measure 0) + one full 4/4 measure | Anacrusis measure-duration and plan handling |
 | `score_with_repeat_barlines` | 2 measures, repeat-start on m1 / repeat-end on m2 | Repeat barlines surviving an LH-only rewrite |

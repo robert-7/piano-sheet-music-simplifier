@@ -20,6 +20,9 @@ on:
       - main.py
       - 'src/**'
       - 'scripts/smoke_pdf.*'
+      - scripts/check_scores.py
+      - tests/fixtures.py
+      - tests/test_check_scores.py
       - tests/data/pdf_smoke.ly
       - tests/test_smoke_pdf.py
   push:
@@ -33,6 +36,9 @@ on:
       - main.py
       - 'src/**'
       - 'scripts/smoke_pdf.*'
+      - scripts/check_scores.py
+      - tests/fixtures.py
+      - tests/test_check_scores.py
       - tests/data/pdf_smoke.ly
       - tests/test_smoke_pdf.py
   workflow_dispatch:
@@ -48,7 +54,7 @@ jobs:
   smoke:
     runs-on: ubuntu-latest
     # Allow for the build (~3 min), LilyPond (2), direct pipeline (10), rasterized
-    # conversion (3) and diagnostic upload.
+    # conversion (3), clean score checks with MuseScore and diagnostic upload.
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7

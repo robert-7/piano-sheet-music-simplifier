@@ -61,6 +61,11 @@ REVIEW_FILES = {
     "direct/exercise_simplified.MuseScore.pdf",
     "direct/run_summary.json",
     "direct/exercise_simplification_report.json",
+    "score_metrics.json",
+    "score_summary.md",
+    "scores/wide/wide.musicxml",
+    "scores/wide/wide_simplified.musicxml",
+    "scores/wide/wide_simplified.MuseScore.pdf",
 }
 
 
@@ -115,6 +120,7 @@ class WrapperTests(unittest.TestCase):
             FAKE_DOCKER=mode,
             FAKE_OUTPUT="",
             PDF_SMOKE_REVIEW_DIR="",
+            GITHUB_STEP_SUMMARY="",
             DOCKER_CALLS=str(root / "docker_calls.txt"),
         )
         return root
@@ -162,6 +168,17 @@ class WrapperTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         files = {str(p.relative_to(review)): p.read_text() for p in review.rglob("*") if p.is_file()}
         self.assertEqual({name: name for name in REVIEW_FILES}, files)
+
+    def test_review_reports_metrics_and_rejects_a_linked_wide_directory(self):
+        root, output, review = self.review_checkout()
+        self.env["GITHUB_STEP_SUMMARY"] = str(root / "summary")
+        (output / "scores/wide").rename(root / "elsewhere")
+        (output / "scores/wide").symlink_to(root / "elsewhere")
+        result = self.run_wrapper(root)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("review file: scores/wide", result.stderr)
+        self.assertFalse(review.exists())
+        self.assertEqual("score_summary.md", (root / "summary").read_text())
 
     def test_review_rejects_a_linked_direct_directory(self):
         root, output, review = self.review_checkout()
