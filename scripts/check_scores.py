@@ -1,4 +1,8 @@
-"""Offline, known-answer checks of exported arrangements, independent of OMR."""
+"""Offline, known-answer checks of exported arrangements, independent of OMR.
+
+The cases come from ``tests/fixtures.py``. The Docker image ships ``tests/`` (see
+``.dockerignore``), so keep that file importable and update ``_expected`` with it.
+"""
 import argparse
 import json
 import subprocess
@@ -12,7 +16,6 @@ from music21 import bar
 from music21 import meter
 from music21 import stream
 from pypdf import PdfReader
-from pypdf.errors import PdfReadError
 
 from src.piano_learning.utils import musicxml_rewriter
 from src.piano_learning.utils import score_utils
@@ -27,6 +30,10 @@ CASES = {
     "pickup": fixtures.pickup_measure_score,
     "compound": fixtures.inherited_compound_score,
 }
+# Intermediate pianist's reach in the left hand. The analyser's own wide-chord
+# threshold differs on purpose, so this check stays an independent oracle.
+MAX_LH_SPAN_SEMITONES = 12
+COMMAND_TIMEOUT_SECONDS = 90
 
 
 def metrics(part: stream.Part) -> dict:
@@ -108,8 +115,10 @@ def compare(name: str, source: Path, output: Path) -> dict:
     if lengths != _lengths(before):
         errors.append(f"LH measure lengths changed from {_lengths(before)} to {lengths}")
     span = result["output"]["span"]
-    if span and span["semitones"] > 12:
-        errors.append("LH span {semitones} semitones at bar {bar}, beat {beat:g} exceeds 12".format(**span))
+    if span and span["semitones"] > MAX_LH_SPAN_SEMITONES:
+        errors.append(
+            "LH span {semitones} semitones at bar {bar}, beat {beat:g} exceeds {limit}".format(
+                limit=MAX_LH_SPAN_SEMITONES, **span))
     for want, got in zip_longest(expected, actual):
         if want != got:
             errors.append(f"LH expected {want}, got {got}")
@@ -149,7 +158,7 @@ def summary(results, seconds):
 def _command(directory, command, path):
     subprocess.run([
         sys.executable, "main.py", "--out-dir", str(directory), command, str(path),
-    ], check=True, timeout=90)
+    ], check=True, timeout=COMMAND_TIMEOUT_SECONDS)
 
 
 def run(out: Path, *, render=False):
@@ -163,6 +172,7 @@ def run(out: Path, *, render=False):
         directory.mkdir()
         source = directory / f"{name}.musicxml"
         output = directory / f"{name}_simplified.musicxml"
+        print(f"Checking {name}...", flush=True)
         try:
             build().write("musicxml", fp=str(source))
             _command(directory, "generate_simplified_musicxml", source)
@@ -175,8 +185,8 @@ def run(out: Path, *, render=False):
                 rendered = compare(name, source, pdf.with_suffix(".musicxml"))
                 if rendered["status"] != "pass":
                     raise ValueError(f"MuseScore input: {rendered['reason']}")
-        except (ValueError, OSError, PdfReadError, subprocess.SubprocessError) as exc:
-            results.setdefault(name, {}).update(status="fail", reason=str(exc))
+        except Exception as exc:  # noqa: BLE001 - isolate cases so every measurement is still published
+            results.setdefault(name, {}).update(status="fail", reason=f"{type(exc).__name__}: {exc}")
 
     elapsed = time.monotonic() - start
     (out / "score_metrics.json").write_text(json.dumps(results, indent=2, allow_nan=False) + "\n")

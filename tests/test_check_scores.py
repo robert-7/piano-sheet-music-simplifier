@@ -98,6 +98,35 @@ class ScoreCheckTests(unittest.TestCase):
         compound.measure(2).notes[3].transpose(5, inPlace=True)
         self.assertEqual(check_scores.metrics(compound)["jump"], {"semitones": 5, "bar": 2, "beat": 2})
 
+    def test_each_fixture_has_its_own_expected_left_hand(self):
+        """Unchanged sources pass only where the arrangement is expected to leave them alone."""
+        unchanged = {"walking", "hold", "pickup"}
+        for name, build in check_scores.CASES.items():
+            with self.subTest(name=name):
+                result = self.compare(name, build())
+                self.assertEqual(result["status"], "pass" if name in unchanged else "fail")
+
+    def test_dropped_final_left_hand_note_fails(self):
+        changed = fixtures.walking_bass_score()
+        measure = changed.parts[1].measure(changed.parts[1].getElementsByClass("Measure")[-1].number)
+        measure.remove(measure.notes[-1])
+        bad = self.compare("walking", changed)
+        self.assertEqual(bad["status"], "fail")
+        self.assertIn("got None", bad["reason"])
+
+    def test_unexpected_error_still_publishes_diagnostics(self):
+        """music21 can raise KeyError or a bare Exception. Other cases must still be reported."""
+        cases = {"wide": fixtures.wide_chord_score}
+        with mock.patch.dict(check_scores.CASES, cases, clear=True), \
+                mock.patch.object(check_scores, "_command"), \
+                mock.patch.object(check_scores, "compare", side_effect=KeyError(3)), \
+                self.assertRaisesRegex(ValueError, "regression"):
+            check_scores.run(self.out)
+        row = json.loads((self.out / "score_metrics.json").read_text())["wide"]
+        self.assertEqual(row["status"], "fail")
+        self.assertIn("KeyError", row["reason"])
+        self.assertIn("KeyError", (self.out / "score_summary.md").read_text())
+
     def test_failure_still_publishes_diagnostics(self):
         cases = {"wide": fixtures.wide_chord_score}
         with mock.patch.dict(check_scores.CASES, cases, clear=True), \
