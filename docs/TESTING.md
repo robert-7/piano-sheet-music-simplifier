@@ -27,6 +27,65 @@ scripts/check_docker_context.sh
 .venv/bin/pre-commit run --all-files
 ```
 
+## Verify the PR head
+
+After a push or during review, record the full PR head SHA and changed paths.
+With a GitHub connector, fetch the PR and its changed files, then list
+`pull_request` runs for that head SHA. Match the runs to the PR and inspect
+the latest attempt's jobs, steps, logs and artifacts. Refresh until all
+applicable jobs finish or you can explain what blocks verification.
+
+With GitHub CLI, start in the repository and substitute the open PR number.
+
+```bash
+pr=123  # replace with the PR number
+head=$(gh pr view "$pr" --json headRefOid --jq .headRefOid)
+echo "$head"
+gh pr diff "$pr" --name-only
+gh run list --event pull_request --commit "${head:?Missing PR head}" \
+  --json databaseId,workflowName,status,conclusion,url
+gh pr checks "$pr" --watch
+```
+
+Compare the full PR diff with each workflow's `pull_request` trigger.
+The watch command follows the live PR and can miss checks that have yet to
+start. Repeat the run lookup for the recorded SHA and inspect each run with
+`gh run view RUN_ID --verbose`. Use `gh run view RUN_ID --log` to find the
+commit at the end of checkout. GitHub normally tests a temporary merge of
+the PR head into its base. A push run on `main` covers a different event.
+
+| Workflow | When to expect it | Jobs to verify |
+| --- | --- | --- |
+| [pre-commit](../.github/workflows/pre-commit.yml) | Every PR, including docs only | Five changed-file jobs (Python 3.11 through 3.15) and a separate full suite under coverage on 3.13. Individual hooks can skip unrelated files. |
+| [dependencies](../.github/workflows/dependencies.yml) | Changes to `requirements.txt` or this workflow | Five clean installs with tests and the Pyright job |
+| [PDF smoke](../.github/workflows/pdf-smoke.yml) | Paths listed in the workflow, including `src/**`, Docker inputs and smoke scripts | One offline job covering direct and rasterized inputs |
+
+Mark a workflow **not applicable** only when its trigger excludes the diff.
+For example, a docs-only PR needs pre-commit and coverage but neither filtered
+workflow. Keep queued or running checks pending. Report a missing expected
+run, access restriction or required approval as unverified. Record skipped,
+cancelled, timed-out and failed jobs explicitly. Only success counts as a pass.
+
+- For a failure, open the first failing step (`gh run view RUN_ID --log-failed`)
+  and any diagnostics. Reproduce with the [focused checks](#checks-by-change-type)
+  on the branch and base. When authorized, fix regressions in scope, rerun
+  local checks and verify the new push. During review, report the finding.
+  If blocked, name the job, link the run and explain what remains unresolved.
+- For score changes, [inspect the synthetic outputs](#review-a-pdf-smoke-run-on-github)
+  when available. Match the artifact to the run, attempt and SHA printed by
+  checkout. Report automated results, visual inspection and pianist feedback
+  separately, including any review still needed.
+
+Before reporting, fetch the PR again (`gh pr view "$pr" --json headRefOid`).
+If the head changed, start over with the new diff and runs. Otherwise report
+the head SHA, linked runs and conclusions, local commands and results, skips
+and gaps. Record the tested merge SHA from checkout separately. For example,
+on [#146](https://github.com/robert-7/piano-sheet-music-simplifier/pull/146)
+the [first smoke run](https://github.com/robert-7/piano-sheet-music-simplifier/actions/runs/53105200895)
+tested merge `4c34b2c` for head `cff6470`. After the boundary tests landed,
+head `6c65de3` needed its [own run](https://github.com/robert-7/piano-sheet-music-simplifier/actions/runs/53161791051)
+on merge `f407b89`.
+
 ## Checks by change type
 
 Use the rows that apply. Update documentation when the behavior it describes

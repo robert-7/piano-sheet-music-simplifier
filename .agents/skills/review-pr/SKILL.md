@@ -22,7 +22,8 @@ author read the diff first and run those checks without credentials.
    unbounded logs, and a hand or staff chosen by position instead of clef.
    For plan-shape changes confirm every touchpoint in the
    [schema checklist](../../../.claude/skills/changing-the-plan-schema/SKILL.md).
-3. Inspect CI for this head and reproduce suspicious behavior with the
+3. Follow the [post-push CI checks](../../../AGENTS.md#post-push-ci-checks)
+   in read-only mode. Reproduce suspicious behavior with the
    [relevant checks](../../../docs/TESTING.md#checks-by-change-type).
    For score changes use [score verification](../verify-score-changes/SKILL.md).
    Distinguish pre-existing failures from regressions.
@@ -31,7 +32,9 @@ author read the diff first and run those checks without credentials.
    or test. Mark data loss or unusable output critical, incorrect behavior
    high, and concrete maintenance or coverage risks medium. Separate optional
    suggestions. Say when there are no material findings.
-5. List evidence and verification gaps. Recommend merge, changes requested,
-   or pending verification, naming any blocker and what would resolve it.
+5. Confirm the head still matches the reviewed diff. If it changed, review the
+   new changes and refresh CI evidence. List evidence and verification gaps.
+   Recommend merge, changes requested, or pending verification, naming any
+   blocker and what would resolve it.
    Critical or high findings mean changes requested. Medium findings alone
    allow merge with a follow-up.

@@ -44,13 +44,13 @@ artifact documentation when changing flags, outputs, or run diagnostics.
 
 ## Post-push CI checks
 
-After pushing a PR commit (especially when Docker or optional tools are unavailable locally):
-
-1. Record the PR head SHA and check all applicable GitHub Actions checks for that exact commit (earlier runs are invalidated by new pushes).
-2. Inspect logs or artifacts for any failed or skipped check; rerun or fix before handing off while CI is queued or red.
-3. Report the verified head SHA, passing/skipped checks, and any remaining limitations in the PR description.
-
-See [testing](docs/TESTING.md) for the full check matrix.
+1. Record the PR head SHA. Follow [the applicable checks](docs/TESTING.md#verify-the-pr-head)
+   through completion for that revision, including every Python version and coverage.
+1. Inspect failing steps and diagnostics. For score changes, review the available
+   synthetic outputs. Fix in-scope regressions when authorized.
+1. Recheck the head before reporting. Repeat for any new commit. Link the runs,
+   distinguish the tested merge SHA from the head, and report local results,
+   skipped checks and unresolved gaps. Leave merging to the maintainer.
 
 ## Score changes
 
