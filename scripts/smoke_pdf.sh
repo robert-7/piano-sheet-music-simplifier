@@ -4,7 +4,9 @@
 #
 # Usage: scripts/smoke_pdf.sh   (from anywhere; needs a running Docker daemon)
 # Each run writes to a fresh user/output/pdf-smoke.* directory, which is not
-# removed. CI sets PDF_SMOKE_REVIEW_DIR to stage a review copy after both checks pass.
+# removed. Exit status: 0 on success, otherwise the failing docker command's.
+# CI sets PDF_SMOKE_REVIEW_DIR (an absolute path that must not exist) to stage a
+# review copy after both checks pass; a missing or unsafe review file exits 1.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p user/output
@@ -31,8 +33,12 @@ if [[ -n "$review" ]]; then
         direct/run_summary.json
         direct/exercise_simplification_report.json
     )
+    if [[ -L "$out/direct" ]]; then
+        echo "Missing or unsafe PDF smoke review file: direct" >&2
+        exit 1
+    fi
     for file in "${files[@]}"; do
-        if [[ ! -f "$out/$file" || ! -s "$out/$file" || -L "$out/$file" || -L "$out/direct" ]]; then
+        if [[ ! -f "$out/$file" || ! -s "$out/$file" || -L "$out/$file" ]]; then
             echo "Missing or unsafe PDF smoke review file: $file" >&2
             exit 1
         fi

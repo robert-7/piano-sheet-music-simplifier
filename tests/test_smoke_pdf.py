@@ -163,6 +163,15 @@ class WrapperTests(unittest.TestCase):
         files = {str(p.relative_to(review)): p.read_text() for p in review.rglob("*") if p.is_file()}
         self.assertEqual({name: name for name in REVIEW_FILES}, files)
 
+    def test_review_rejects_a_linked_direct_directory(self):
+        root, output, review = self.review_checkout()
+        (output / "direct").rename(root / "elsewhere")
+        (output / "direct").symlink_to(root / "elsewhere")
+        result = self.run_wrapper(root)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("review file: direct", result.stderr)
+        self.assertFalse(review.exists())
+
     def test_review_rejects_a_missing_empty_or_linked_file_even_with_a_complete_prior_run(self):
         for case in ("missing", "empty", "symlink"):
             with self.subTest(case):
