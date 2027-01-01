@@ -42,6 +42,16 @@ checks you ran, any skips and their reasons. Use the [PR template](.github/pull_
 to link the issue and record verification. Update the affected examples or
 artifact documentation when changing flags, outputs, or run diagnostics.
 
+## Post-push CI checks
+
+1. Record the PR head SHA. Follow [the applicable checks](docs/TESTING.md#verify-the-pr-head)
+   through completion for that revision, including every Python version and coverage.
+1. Inspect failing steps and diagnostics. For score changes, review the available
+   synthetic outputs. Fix in-scope regressions when authorized.
+1. Recheck the head before reporting. Repeat for any new commit. Link the runs,
+   distinguish the tested merge SHA from the head, and report local results,
+   skipped checks and unresolved gaps. Leave merging to the maintainer.
+
 ## Score changes
 
 * Preserve right-hand pitches and timing, meter, repeats and measure boundaries

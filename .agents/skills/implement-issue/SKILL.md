@@ -24,4 +24,6 @@ description: Use when asked to implement a GitHub issue in the piano simplifier 
    Connect each criterion to evidence, list skips and remaining risks,
    and link the issue. Keep private scores, credentials and model logs out
    of the PR. Open or update the PR when requested, otherwise provide a
-   reviewable summary. Leave merging to the maintainer.
+   reviewable summary. After each push to a PR, follow the
+   [post-push CI checks](../../../AGENTS.md#post-push-ci-checks) and update
+   the verification evidence. Leave merging to the maintainer.
