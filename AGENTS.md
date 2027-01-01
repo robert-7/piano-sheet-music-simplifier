@@ -42,6 +42,16 @@ checks you ran, any skips and their reasons. Use the [PR template](.github/pull_
 to link the issue and record verification. Update the affected examples or
 artifact documentation when changing flags, outputs, or run diagnostics.
 
+## Post-push CI checks
+
+After pushing a PR commit (especially when Docker or optional tools are unavailable locally):
+
+1. Record the PR head SHA and check all applicable GitHub Actions checks for that exact commit (earlier runs are invalidated by new pushes).
+2. Inspect logs or artifacts for any failed or skipped check; rerun or fix before handing off while CI is queued or red.
+3. Report the verified head SHA, passing/skipped checks, and any remaining limitations in the PR description.
+
+See [testing](docs/TESTING.md) for the full check matrix.
+
 ## Score changes
 
 * Preserve right-hand pitches and timing, meter, repeats and measure boundaries
