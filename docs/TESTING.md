@@ -42,7 +42,7 @@ pr=123  # replace with the PR number
 head=$(gh pr view "$pr" --json headRefOid --jq .headRefOid)
 echo "$head"
 gh pr diff "$pr" --name-only
-gh run list --event pull_request --commit "${head:?Missing PR head}" \
+gh run list --event pull_request --commit "${head:?Missing PR head}" --limit 50 \
   --json databaseId,workflowName,status,conclusion,url
 gh pr checks "$pr" --watch
 ```
@@ -52,7 +52,9 @@ The watch command follows the live PR and can miss checks that have yet to
 start. Repeat the run lookup for the recorded SHA and inspect each run with
 `gh run view RUN_ID --verbose`. Use `gh run view RUN_ID --log` to find the
 commit at the end of checkout. GitHub normally tests a temporary merge of
-the PR head into its base. A push run on `main` covers a different event.
+the PR head into its base. A PR with merge conflicts gets no such runs, so
+check `gh pr view "$pr" --json mergeable` before waiting on checks. A push run
+on `main` covers a different event.
 
 | Workflow | When to expect it | Jobs to verify |
 | --- | --- | --- |
@@ -79,8 +81,9 @@ cancelled, timed-out and failed jobs explicitly. Only success counts as a pass.
 Before reporting, fetch the PR again (`gh pr view "$pr" --json headRefOid`).
 If the head changed, start over with the new diff and runs. Otherwise report
 the head SHA, linked runs and conclusions, local commands and results, skips
-and gaps. Record the tested merge SHA from checkout separately. For example,
-on [#146](https://github.com/robert-7/piano-sheet-music-simplifier/pull/146)
+and gaps. Record the tested merge SHA from checkout separately.
+
+For example, on [#146](https://github.com/robert-7/piano-sheet-music-simplifier/pull/146)
 the [first smoke run](https://github.com/robert-7/piano-sheet-music-simplifier/actions/runs/53105200895)
 tested merge `4c34b2c` for head `cff6470`. After the boundary tests landed,
 head `6c65de3` needed its [own run](https://github.com/robert-7/piano-sheet-music-simplifier/actions/runs/53161791051)
