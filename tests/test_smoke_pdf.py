@@ -46,8 +46,22 @@ if [[ "$FAKE_DOCKER" == run_fails ]]; then
     echo "MuseScore failed" >&2
     exit 23
 fi
+if [[ -n "$FAKE_OUTPUT" ]]; then
+    while [[ "$1" != --mount ]]; do shift || exit 2; done
+    out=${2#type=bind,source=}
+    cp -R "$FAKE_OUTPUT/." "${out%,target=/smoke}/" || exit 2
+fi
 echo "PDF smoke passed"
 """
+
+REVIEW_FILES = {
+    "exercise.pdf",
+    "direct/exercise.xml",
+    "direct/exercise_simplified.musicxml",
+    "direct/exercise_simplified.MuseScore.pdf",
+    "direct/run_summary.json",
+    "direct/exercise_simplification_report.json",
+}
 
 
 def exercise_score(rh=None, chords=False, rh_bars=(1, 2, 3, 4), lh_bars=(1, 2, 3, 4)) -> stream.Score:
@@ -99,6 +113,8 @@ class WrapperTests(unittest.TestCase):
             os.environ,
             PATH=f"{root}:{os.environ['PATH']}",
             FAKE_DOCKER=mode,
+            FAKE_OUTPUT="",
+            PDF_SMOKE_REVIEW_DIR="",
             DOCKER_CALLS=str(root / "docker_calls.txt"),
         )
         return root
@@ -109,9 +125,11 @@ class WrapperTests(unittest.TestCase):
 
     def test_failure_survives_tee_and_keeps_diagnostics_in_a_fresh_directory(self):
         root = self.checkout("run_fails")
+        self.env["PDF_SMOKE_REVIEW_DIR"] = str(root / "review")
         for _ in range(2):
             result = self.run_wrapper(root)
             self.assertEqual(23, result.returncode, result.stderr)
+        self.assertFalse((root / "review").exists())
         logs = list((root / "user/output").glob("pdf-smoke.*/smoke.log"))
         self.assertEqual(2, len(logs))
         for log in logs:
@@ -123,6 +141,51 @@ class WrapperTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         [log] = (root / "user/output").glob("pdf-smoke.*/smoke.log")
         self.assertIn("PDF smoke passed", log.read_text())
+
+    def review_checkout(self):
+        root = self.checkout("ok", parent="with space")
+        output = root / "fixture"
+        review = root / "review"
+        self.env.update(FAKE_OUTPUT=str(output), PDF_SMOKE_REVIEW_DIR=str(review))
+        for name in REVIEW_FILES | {"direct/provider.json", "direct/debug.log", ".env", "rasterized/page-001.xml"}:
+            path = output / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(name)
+        stale = root / "user/output/pdf-smoke.stale"
+        shutil.copytree(output, stale)
+        (stale / "exercise.pdf").write_text("previous run")
+        return root, output, review
+
+    def test_review_contains_only_required_files_from_this_run(self):
+        root, _, review = self.review_checkout()
+        result = self.run_wrapper(root)
+        self.assertEqual(0, result.returncode, result.stderr)
+        files = {str(p.relative_to(review)): p.read_text() for p in review.rglob("*") if p.is_file()}
+        self.assertEqual({name: name for name in REVIEW_FILES}, files)
+
+    def test_review_rejects_a_linked_direct_directory(self):
+        root, output, review = self.review_checkout()
+        (output / "direct").rename(root / "elsewhere")
+        (output / "direct").symlink_to(root / "elsewhere")
+        result = self.run_wrapper(root)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("review file: direct", result.stderr)
+        self.assertFalse(review.exists())
+
+    def test_review_rejects_a_missing_empty_or_linked_file_even_with_a_complete_prior_run(self):
+        for case in ("missing", "empty", "symlink"):
+            with self.subTest(case):
+                root, output, review = self.review_checkout()
+                summary = output / "direct/run_summary.json"
+                summary.unlink()
+                if case == "empty":
+                    summary.touch()
+                elif case == "symlink":
+                    summary.symlink_to("provider.json")
+                result = self.run_wrapper(root)
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn("direct/run_summary.json", result.stderr)
+                self.assertFalse(review.exists())
 
     def test_failed_build_reports_its_status_and_still_creates_the_directory(self):
         root = self.checkout("build_fails")

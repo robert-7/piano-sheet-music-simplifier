@@ -55,7 +55,16 @@ jobs:
         with:
           persist-credentials: false
       - name: Build and run the offline PDF pipeline
+        env:
+          PDF_SMOKE_REVIEW_DIR: ${{ runner.temp }}/pdf-smoke-review
         run: scripts/smoke_pdf.sh
+      - name: Upload the verified exercise for review
+        uses: actions/upload-artifact@v7
+        with:
+          name: pdf-smoke-review-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/pdf-smoke-review
+          if-no-files-found: error
+          retention-days: 7
       - name: Preserve synthetic run diagnostics
         # cancelled() covers the job timeout, which failure() does not. A glob needs no
         # step output, which a killed step may never record.

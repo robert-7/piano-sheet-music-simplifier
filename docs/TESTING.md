@@ -150,13 +150,35 @@ delete (`rm -rf user/output/pdf-smoke.*`). The container runs as your user, as
 in Compose, so the files are not root-owned. On failure, start with `smoke.log`,
 then check `audiveris.log` and `piano_learning.log` in the failing stage's directory.
 For a PDF job, `run_summary.json` is written after rendering, so `outcome`
-`success` means the PDF was produced and `render` records that stage. The
-separate PDF smoke workflow saves the synthetic directory for seven days on
-failure. Build errors appear in the job log.
+`success` means the PDF was produced and `render` records that stage.
 
 `run_e2e.sh` remains a local check for `user/input/Kakariko_Village.pdf`.
 Even with `--test-simplify`, it renders the original export. Use
 `scripts/smoke_pdf.sh` to verify the simplified PDF.
+
+### Review a PDF smoke run on GitHub
+
+In **Actions** > **PDF smoke**, open the successful run for the PR and select
+the matching attempt. Under **Artifacts**, download
+`pdf-smoke-review-<run-id>-<attempt>-<sha>` within seven days. The run ID is
+the number after `/runs/` in the URL. Match the SHA to the commit printed at
+the end of the checkout step. For a PR this is the tested merge commit, which
+can differ from the branch tip shown on the PR.
+
+1. Compare `exercise.pdf` with `direct/exercise_simplified.MuseScore.pdf`.
+   Check that all four bars are readable and the melody stays intact.
+1. Open `direct/exercise.xml` (Audiveris recognition) and
+   `direct/exercise_simplified.musicxml`. Check the pitches and timing of the
+   16 right-hand notes and the change from 32 bass eighths to 16 two-note
+   quarter chords.
+1. In `direct/run_summary.json`, check for a successful local music21 run and
+   rendering. Confirm `measuresChanged` is 4 in
+   `direct/exercise_simplification_report.json`.
+
+Both smoke checks must pass. The review ZIP omits rasterized intermediates
+and logs. On failure or cancellation, look for the separate `pdf-smoke`
+artifact with the available diagnostics, also retained for seven days.
+Build errors appear in the job log.
 
 ## Shared fixtures ([`tests/fixtures.py`](../tests/fixtures.py))
 
