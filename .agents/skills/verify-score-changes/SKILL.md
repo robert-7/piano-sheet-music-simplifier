@@ -72,7 +72,7 @@ and record backend differences.
    [PR template](../../../.github/pull_request_template.md) verification
    section. Separate measured differences from questions for a pianist.
 
-For example, with `two_measure_broken_arpeggio_score` the current reducer
-turns 32 separate attacks into eight C2-G2-E3 chords, a 16-semitone stretch
-(figures may change as the reducer evolves). Flag that tradeoff for a pianist
-even when the report shows a lower note count.
+For example, with `two_measure_broken_arpeggio_score` the local reducer
+turns 32 separate attacks into eight C2-E2-G2 chords spanning seven semitones.
+Check for a regression to the 16-semitone C2-G2-E3 stretch even when the
+report shows the same note count.

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 from typing import Literal
@@ -10,6 +11,7 @@ from music21 import chord
 from music21 import duration
 from music21 import meter
 from music21 import note
+from music21 import pitch
 from music21 import stream
 
 from src.piano_learning.utils import metadata_utils
@@ -28,6 +30,29 @@ def ql(e: Any) -> float:
         return 0.0
 
 
+def _compact_voicing(bucket: list[note.Note]) -> list[pitch.Pitch]:
+    """Keep the bass and the lowest instance of each pitch class, within an octave of it."""
+    by_pc: dict[int, pitch.Pitch] = {}
+    for n in bucket:
+        p = n.pitch
+        if p.pitchClass not in by_pc or p.ps < by_pc[p.pitchClass].ps:
+            by_pc[p.pitchClass] = p
+
+    bass = min(p.ps for p in by_pc.values())
+    pitches: list[pitch.Pitch] = []
+    for p in by_pc.values():
+        span = p.ps - bass
+        if span > 12:
+            # Change only the octave so flats and sharps keep their spelling.
+            p = deepcopy(p)
+            p.octave = p.implicitOctave - int(span // 12)
+            if p.accidental is not None:
+                # Let music21 decide again whether the accidental must be shown.
+                p.accidental.displayStatus = None
+        pitches.append(p)
+    return sorted(pitches, key=lambda p: p.ps)
+
+
 def reduce_left_hand_part_to_chords(
     lh_part: stream.Part,
     window: Literal["beat", "measure"] = "beat",
@@ -35,7 +60,7 @@ def reduce_left_hand_part_to_chords(
     """
     Reduce an arpeggiated/stirred LH part to block chords by aggregating notes per time
     window (beat or measure) into a chord at the window start, with duration equal to the
-    window length.
+    window length. Each chord keeps the lowest pitch and spans at most an octave.
 
     Returns a new Part; the original is not modified.
     """
@@ -88,14 +113,7 @@ def reduce_left_hand_part_to_chords(
             if not bucket:
                 continue
 
-            # Keep the lowest instance per pitch class to avoid heavy duplications
-            by_pc: dict[int, note.Note] = {}
-            for n in bucket:
-                pc = n.pitch.pitchClass
-                if pc not in by_pc or n.pitch.midi < by_pc[pc].pitch.midi:
-                    by_pc[pc] = n
-
-            pitches = [n.pitch for n in sorted(by_pc.values(), key=lambda x: x.pitch.midi)]
+            pitches = _compact_voicing(bucket)
             dur = max(we - ws, 0.0)
             if len(pitches) == 1:
                 el_out = note.Note(pitches[0])
