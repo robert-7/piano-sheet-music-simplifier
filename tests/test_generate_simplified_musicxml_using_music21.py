@@ -4,7 +4,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from music21 import chord
 from music21 import clef
+from music21 import meter
 from music21 import note
 from music21 import stream
 
@@ -44,7 +46,7 @@ class GenerateSimplifiedMusicxmlUsingMusic21Tests(unittest.TestCase):
             self.assertEqual(len(rh_notes), 2)
             self.assertEqual([n.pitch.nameWithOctave for n in rh_notes], ["C5", "C5"])
 
-    def test_reduces_left_hand_to_fewer_events(self):
+    def test_export_reduces_arpeggios_to_one_compact_chord_per_beat(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             input_path = tmp_path / "input.musicxml"
@@ -56,10 +58,15 @@ class GenerateSimplifiedMusicxmlUsingMusic21Tests(unittest.TestCase):
             )
 
             output_score = score_utils.load_score(result_path)
-            lh_events = list(output_score.parts[-1].flatten().notesAndRests)
-            # Source LH had 16 sixteenth-note events per measure (32 total);
-            # the beat-window reduction must collapse these into fewer blocks.
-            self.assertLess(len(lh_events), 32)
+            # Stacking the source C2 G2 C3 E3 as C2 G2 E3 would require a tenth.
+            for number in (1, 2):
+                events = list(output_score.parts[-1].measure(number).notesAndRests)
+                self.assertEqual(
+                    [(e.offset, e.quarterLength) for e in events],
+                    [(0, 1), (1, 1), (2, 1), (3, 1)],
+                )
+                for event in events:
+                    self.assertEqual([p.nameWithOctave for p in event.pitches], ["C2", "E2", "G2"])
 
     def test_alberti_bass_reduces_to_one_event_per_beat(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -156,6 +163,23 @@ def _snapshot(part: stream.Part) -> list[tuple[str, float, float]]:
 
 
 class ReduceLeftHandInScoreTests(unittest.TestCase):
+    def test_wide_chords_keep_bass_and_spelling_without_changing_the_source(self):
+        part = stream.Part(id="LH")
+        measure = stream.Measure(number=1)
+        measure.timeSignature = meter.TimeSignature("3/4")
+        original = [["C3", "A3", "G4"], ["E3", "G3", "C4"], ["F2", "C3", "A-5"]]
+        for pitches in original:
+            measure.append(chord.Chord(pitches, quarterLength=1))
+        part.append(measure)
+
+        reduced = music21_cmd.reduce_left_hand_part_to_chords(part)
+
+        self.assertEqual(
+            [[p.nameWithOctave for p in c.pitches] for c in reduced.measure(1).notes],
+            [["C3", "G3", "A3"], original[1], ["F2", "A-2", "C3"]],
+        )
+        self.assertEqual([[p.nameWithOctave for p in c.pitches] for c in measure.notes], original)
+
     def test_rh_is_untouched_and_bass_is_reduced_in_both_staff_orders(self):
         for bass_first in (False, True):
             with self.subTest(bass_first=bass_first):
