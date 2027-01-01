@@ -327,3 +327,57 @@ def two_voice_rh_score() -> stream.Score:
     score.append(treble)
     score.append(bass)
     return score
+
+
+def wide_chord_score() -> stream.Score:
+    """A repeated 3/4 bar with a 19-semitone reach, an inversion and a tied melody."""
+    score = stream.Score()
+    for hand in ("RH", "LH"):
+        part = stream.Part(id=hand)
+        measure = stream.Measure(number=1)
+        measure.timeSignature = meter.TimeSignature("3/4")
+        measure.leftBarline = bar.Repeat(direction="start")
+        measure.rightBarline = bar.Repeat(direction="end")
+        if hand == "RH":
+            measure.clef = clef.TrebleClef()
+            for kind in ("start", "stop"):
+                melody = note.Note("C5")
+                melody.tie = tie.Tie(kind)
+                measure.append(melody)
+            measure.append(note.Note("D5"))
+        else:
+            measure.clef = clef.BassClef()
+            for pitches in (["C3", "A3", "G4"], ["E3", "G3", "C4"], ["F3", "A3", "C4"]):
+                measure.append(chord.Chord(pitches))
+        part.append(measure)
+        score.insert(0, part)
+    return score
+
+
+def held_bass_score() -> stream.Score:
+    """A half note, one silent beat and a final attack. Padding can hide a short hold."""
+    score = walking_bass_score()
+    measure = score.parts[1].measure(1)
+    measure.remove(list(measure.notes))
+    measure.append([note.Note("C3", quarterLength=2), note.Rest(), note.Note("F3")])
+    return score
+
+
+def inherited_compound_score() -> stream.Score:
+    """Two 6/8 bars sharing one meter declaration, with six bass eighths each."""
+    score = stream.Score()
+    for hand in ("RH", "LH"):
+        part = stream.Part(id=hand)
+        for number in (1, 2):
+            measure = stream.Measure(number=number)
+            if number == 1:
+                measure.timeSignature = meter.TimeSignature("6/8")
+                measure.clef = clef.TrebleClef() if hand == "RH" else clef.BassClef()
+            if hand == "RH":
+                measure.append(note.Note("C5", quarterLength=3))
+            else:
+                for _ in range(6):
+                    measure.append(note.Note("C3", quarterLength=0.5))
+            part.append(measure)
+        score.insert(0, part)
+    return score
