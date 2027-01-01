@@ -56,9 +56,16 @@ jobs:
   coverage:
     name: coverage
     runs-on: ubuntu-latest
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      COVERAGE_RCFILE: ${{ github.workspace }}/.coveragerc
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -68,17 +75,46 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt coverage==7.18.0
 
-      - name: Run unit tests under coverage
-        run: coverage run -m unittest discover -s tests
-
-      # Not gated on a threshold yet -- this establishes a baseline so we can
-      # track coverage over time before deciding where to set the bar.
-      - name: Report coverage
-        if: always()
+      - name: Measure tested revision
+        id: tested
         run: |
-          {
-            echo '### Coverage report'
-            echo '```'
-            coverage report -m
-            echo '```'
-          } | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          coverage run --branch -m unittest discover -s tests
+          coverage json -o "$RUNNER_TEMP/tested.json"
+
+      - name: Flag incomplete measurement
+        if: failure() && steps.tested.outcome == 'failure'
+        run: echo 'Unit coverage incomplete. See the failed measurement step.' >> "$GITHUB_STEP_SUMMARY"
+
+      # A missing parent or broken base must not mask the tested revision.
+      - name: Measure base with the same interpreter, dependencies and config
+        id: base
+        if: env.BASE_SHA != ''
+        continue-on-error: true
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/base" "$BASE_SHA"
+          cd "$RUNNER_TEMP/base"
+          cmp requirements.txt "$GITHUB_WORKSPACE/requirements.txt"
+          coverage run --branch -m unittest discover -s tests
+          coverage json -o "$RUNNER_TEMP/base.json"
+
+      - name: Report statement and branch gaps
+        env:
+          BASE_RESULT: ${{ steps.base.outcome }}
+        run: |
+          args=()
+          if [[ "$BASE_RESULT" == success ]]; then
+            args+=(--baseline "$RUNNER_TEMP/base.json")
+          fi
+          python scripts/report_coverage.py "$RUNNER_TEMP/tested.json" "${args[@]}" \
+            --tested-sha "$GITHUB_SHA" --head-sha "$HEAD_SHA" --base-sha "$BASE_SHA" \
+            --output "$RUNNER_TEMP/unit-coverage.json" | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+
+      - name: Upload compact unit coverage
+        uses: actions/upload-artifact@v7
+        with:
+          name: unit-coverage-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/unit-coverage.json
+          if-no-files-found: error
+          retention-days: 7
